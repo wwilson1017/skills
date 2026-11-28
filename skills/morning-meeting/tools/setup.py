@@ -55,7 +55,7 @@ def fill(text, **values):
     return text
 
 
-STORE_DATA_MODE = 'shared'
+STORE_DATA_MODE = 'owner'  # visitor POSTs refused; owner-key writes only
 PLACEHOLDER = '<!doctype html><meta name="robots" content="noindex"><title>Setting up</title><p>Setting up.</p>'
 EMPTY = '<!doctype html><meta name="robots" content="noindex"><title>Nothing here</title><p>Nothing here.</p>'
 

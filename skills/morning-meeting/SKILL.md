@@ -10,7 +10,7 @@ The meeting is a set of Simple Sites pages, no app. This version covers setup on
 | Page | Data | Who gets the link | Holds |
 |---|---|---|---|
 | Setup | off | the owner only, never linked from any page | the Store's owner key, every Builder link |
-| Store | shared | Builders (read) | owner records: the template, Next Up edit ops, the today record |
+| Store | owner (visitor POSTs refused) | Builders (read) | owner records: the template, Next Up edit ops, the today record |
 | Events | shared | Builders, and every published deck | `presented` events only |
 | Builder (one per host) | collect | that host | its own `finish_url`; nothing secret |
 | Meeting (the template) | off | nobody: only filled copies are seen | the deck engine, `render.js`, the Events URL |

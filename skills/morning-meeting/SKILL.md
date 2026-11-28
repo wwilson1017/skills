@@ -53,6 +53,14 @@ Kit files are in `kit/`. `tools/setup.py` creates the pages and fills them in.
 - **Meeting:** on the closing slide, on or after the record's date, it posts `{kind: "presented", date, host}` to Events once per browser. The flag is set only after the POST succeeds.
 - **Next Up** (`kit/nextup.js`) is replayed from zero on every load: the Store's owner ops in id order, plus the presented events. The first valid event per date wins, and records with the wrong `by` are ignored. Setup sends each change as its own op, so two tabs can't lose an edit.
 
+## Revoking a host
+
+`python3 tools/setup.py <agent-link-file> meeting.json state.json --revoke <host>` unpublishes that host's Builder and **moves the Store**. It publishes a fresh Store, copies the owner records over with owner-key writes (the latest template, every Next Up op in order, the latest today record), adds a `remove` op for the host, mints a new key, and republishes Setup and the other Builders with the new Store URL. Then it unpublishes the old Store, so the host's saved copy of the Store URL stops answering. Hand the owner the same Setup link; the other hosts keep their Builder links.
+
+## Clearing presented history
+
+Clearing the Events page's data (`clear_data`) resets Next Up, but a browser that already presented a date keeps its once-per-date flag, so it won't send that date's event again. That is accepted: clearing history means starting over. To count such a date, mark it presented in Setup.
+
 ## After a restore
 
-A restore turns every grant off: Builders stop publishing and the old owner key is dead. Confirm the current hosts with the owner in chat, never from the restored Setup page, then put them in `meeting.json` and run `python3 tools/setup.py <agent-link-file> meeting.json state.json --repair`. That unpublishes every old Builder, publishes fresh ones, mints a new key and republishes Setup and Meeting.
+A restore turns every grant off: Builders stop publishing and the old owner key is dead. Confirm the current hosts with the owner in chat, never from the restored Setup page, then put them in `meeting.json` and run `python3 tools/setup.py <agent-link-file> meeting.json state.json --repair`. That unpublishes every old Builder, publishes fresh ones, moves the Store as `--revoke` does (copying the restored owner records under a new key), and republishes Setup and Meeting.

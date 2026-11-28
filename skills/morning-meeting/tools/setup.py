@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Set up a morning meeting on Simple Sites: create the pages, then populate them. Python standard library only.
 
-usage: setup.py <agent-link-file> <meeting.json> <state.json> [--repair]
+usage: setup.py <agent-link-file> <meeting.json> <state.json> [--repair | --revoke <host>]
 
---repair, after a restore (which turns every grant off): reuse the Store, Events, Meeting and Setup pages in
-state.json, unpublish every old Builder, publish fresh Builders for the hosts in meeting.json (the roster the owner
-confirmed in chat, never one read from the restored Setup), mint a new owner key and republish Setup and Meeting.
+--revoke <host>: unpublish that host's Builder and move the Store (a fresh page with the owner records copied over
+and a new key; the old Store is unpublished), so the host's copy of the Store URL stops working. Setup and the other
+Builders are republished with the new Store URL.
+--repair, after a restore (which turns every grant off): unpublish every old Builder, publish fresh Builders for the
+hosts in meeting.json (the roster the owner confirmed in chat, never one read from the restored Setup), move the
+Store, and republish Setup and Meeting.
 
 meeting.json: {"title": "...", "schedule": [1,2,3,4,5], "hosts": ["Ana", "Ben"], "from": "YYYY-MM-DD",
                "slides": [{"type": "text"|"picture"|"video", ...}]}   (picture src: an absolute URL on the assets site)
@@ -16,7 +19,7 @@ import os
 from pathlib import Path
 import sys
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 KIT = Path(__file__).resolve().parent.parent / 'kit'
 
@@ -52,38 +55,68 @@ def fill(text, **values):
     return text
 
 
-def main():
-    link_file, meeting_file, state_file = sys.argv[1:4]
-    repair = sys.argv[4:] == ['--repair']
-    link = Path(link_file).read_text().strip()
-    cfg = json.loads(Path(meeting_file).read_text())
-    kit = {name: (KIT / name).read_text() for name in ('meeting.html', 'builder.html', 'setup.html', 'render.js', 'nextup.js')}
-    placeholder = '<!doctype html><meta name="robots" content="noindex"><title>Setting up</title><p>Setting up.</p>'
+STORE_DATA_MODE = 'shared'
+PLACEHOLDER = '<!doctype html><meta name="robots" content="noindex"><title>Setting up</title><p>Setting up.</p>'
+EMPTY = '<!doctype html><meta name="robots" content="noindex"><title>Nothing here</title><p>Nothing here.</p>'
 
-    # 1. Create every page with placeholder content, to learn its id and addresses.
-    def publish(name, data=None):
-        body = {'content': placeholder, 'format': 'html', 'name': name}
-        if data:
-            body['data'] = data
-        return command(link, 'PUBLISH', body)['page']
-    if repair:
-        old = json.loads(Path(state_file).read_text())
-        store, events, meeting, setup = old['store'], old['events'], old['meeting'], old['setup']
-        for page in old['builders'].values():
-            command(link, 'UNPUBLISH', id=page['id'])
-    else:
-        store, events, meeting, setup = publish('store', 'shared'), publish('events', 'shared'), publish('meeting'), publish('setup')
-    builders = {host: publish('builder', 'collect') for host in cfg['hosts']}
 
-    # 2. Grants: the Store's owner key, and each Builder linked to the Meeting template.
-    key = command(link, 'SITE_OWNER_KEY', {'action': 'rotate'}, id=store['id'])['owner_key']
-    for page in builders.values():
-        command(link, 'SITE_TEMPLATE', {'template': meeting['id']}, builder=page['id'])
+def read(link, name, **args):
+    """One Agent Command read: GET LINK?cmd=NAME&args."""
+    parts = urlsplit(link)
+    query = urlencode({**dict(parse_qsl(parts.query)), 'cmd': name, **{k: str(v) for k, v in args.items()}})
+    with urlopen(Request(urlunsplit(parts._replace(query=query)), headers={'User-Agent': 'morning-meeting-setup'}),
+                 timeout=60) as r:
+        return json.load(r)
 
-    # 3. Populate. The Meeting knows only the Events URL; Preview's copy of it not even that.
+
+def owner_write(store, key, record):
+    """An owner record written the way Setup writes it: X-Owner-Key to the Store's own data URL, no redirects."""
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self, *a):
+            raise OSError('redirect refused')
+    req = Request(store['data_url'], data=json.dumps(record).encode(), method='POST',
+                  headers={'Content-Type': 'application/json', 'X-Owner-Key': key, 'User-Agent': 'morning-meeting-setup'})
+    with build_opener(NoRedirect).open(req, timeout=60) as r:
+        if not json.load(r).get('ok'):
+            sys.exit('owner write refused')
+
+
+def publish(link, name, data=None):
+    body = {'content': PLACEHOLDER, 'format': 'html', 'name': name, **({'data': data} if data else {})}
+    return command(link, 'PUBLISH', body)['page']
+
+
+def new_store(link):
+    store = publish(link, 'store', STORE_DATA_MODE)
+    command(link, 'PUBLISH', {'content': EMPTY}, id=store['id'])
+    return store, command(link, 'SITE_OWNER_KEY', {'action': 'rotate'}, id=store['id'])['owner_key']
+
+
+def move_store(link, old, drop_host=None):
+    """A fresh Store with the old one's owner records (template and today: the latest; Next Up ops: all, in order),
+    then the old Store unpublished, so every copy of its URL stops answering."""
+    records, since = [], 0
+    while True:
+        page = read(link, 'SITE_DATA', id=old['id'], since=since, limit=200)
+        records += [r['data'] for r in page['records'] if r['by'] == 'owner' and isinstance(r['data'], dict)]
+        if not page['more']:
+            break
+        since = page['next']
+    latest = {k: [r for r in records if r.get('kind') == k][-1:] for k in ('template', 'today')}
+    ops = [r for r in records if r.get('kind') == 'nextup']
+    if drop_host:
+        ops.append({'kind': 'nextup', 'op': 'remove', 'host': drop_host})
+    store, key = new_store(link)
+    for record in latest['template'] + ops + latest['today']:
+        owner_write(store, key, record)
+    command(link, 'UNPUBLISH', id=old['id'])
+    return store, key
+
+
+def populate(link, kit, store, events, meeting, setup, builders, key):
+    """Meeting knows only the Events URL (Preview's copy not even that); Builders and Setup get the Store URL."""
     deck = kit['meeting.html'].replace('/*RENDER_JS*/', kit['render.js'])
-    published_deck = fill(deck, EVENTS_URL=json.dumps(events['data_url']))
-    command(link, 'PUBLISH', {'content': published_deck}, id=meeting['id'])
+    command(link, 'PUBLISH', {'content': fill(deck, EVENTS_URL=json.dumps(events['data_url']))}, id=meeting['id'])
     preview_deck = fill(deck, EVENTS_URL='""')
     for host, page in builders.items():
         html = fill(kit['builder.html'].replace('/*NEXTUP_JS*/', kit['nextup.js']),
@@ -95,19 +128,46 @@ def main():
     html = fill(kit['setup.html'].replace('/*NEXTUP_JS*/', kit['nextup.js']), STORE_DATA=json.dumps(store['data_url']),
                 OWNER_KEY=json.dumps(key), EVENTS_DATA=json.dumps(events['data_url']), BUILDERS_JSON=script_json(links))
     command(link, 'PUBLISH', {'content': html}, id=setup['id'])
-    if repair:  # the Store's records came back with the restore
-        return save(state_file, store, events, meeting, setup, builders, key)
-    empty = '<!doctype html><meta name="robots" content="noindex"><title>Nothing here</title><p>Nothing here.</p>'
-    command(link, 'PUBLISH', {'content': empty}, id=events['id'])
-    command(link, 'PUBLISH', {'content': empty}, id=store['id'])
-    template = {'kind': 'template', 'title': cfg['title'], 'schedule': cfg['schedule'], 'slides': cfg['slides']}
-    command(link, 'SITE_DATA_ADD', {'data': template}, id=store['id'])
-    command(link, 'SITE_DATA_ADD', {'data': {'kind': 'nextup', 'op': 'roster', 'hosts': cfg['hosts'], 'from': cfg['from']}},
-            id=store['id'])
-    save(state_file, store, events, meeting, setup, builders, key)
 
 
-def save(state_file, store, events, meeting, setup, builders, key):
+def new_builders(link, hosts, meeting):
+    builders = {host: publish(link, 'builder', 'collect') for host in hosts}
+    for page in builders.values():
+        command(link, 'SITE_TEMPLATE', {'template': meeting['id']}, builder=page['id'])
+    return builders
+
+
+def main():
+    link_file, meeting_file, state_file, *mode = sys.argv[1:]
+    link = Path(link_file).read_text().strip()
+    cfg = json.loads(Path(meeting_file).read_text())
+    kit = {name: (KIT / name).read_text() for name in ('meeting.html', 'builder.html', 'setup.html', 'render.js', 'nextup.js')}
+
+    if mode[:1] == ['--revoke']:
+        s = json.loads(Path(state_file).read_text())
+        host = mode[1]
+        command(link, 'UNPUBLISH', id=s['builders'].pop(host)['id'])
+        store, key = move_store(link, s['store'], drop_host=host)
+        events, meeting, setup, builders = s['events'], s['meeting'], s['setup'], s['builders']
+    elif mode == ['--repair']:
+        s = json.loads(Path(state_file).read_text())
+        events, meeting, setup = s['events'], s['meeting'], s['setup']
+        for page in s['builders'].values():
+            command(link, 'UNPUBLISH', id=page['id'])
+        builders = new_builders(link, cfg['hosts'], meeting)
+        store, key = move_store(link, s['store'])
+    elif not mode:
+        # Create every page with placeholder content to learn its id and addresses, then populate.
+        events, meeting, setup = publish(link, 'events', 'shared'), publish(link, 'meeting'), publish(link, 'setup')
+        command(link, 'PUBLISH', {'content': EMPTY}, id=events['id'])
+        builders = new_builders(link, cfg['hosts'], meeting)
+        store, key = new_store(link)
+        owner_write(store, key, {'kind': 'template', 'title': cfg['title'], 'schedule': cfg['schedule'], 'slides': cfg['slides']})
+        owner_write(store, key, {'kind': 'nextup', 'op': 'roster', 'hosts': cfg['hosts'], 'from': cfg['from']})
+    else:
+        sys.exit(__doc__)
+    populate(link, kit, store, events, meeting, setup, builders, key)
+
     state = {'store': store, 'events': events, 'meeting': meeting, 'setup': setup, 'builders': builders, 'owner_key': key}
     fd = os.open(state_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, 'w') as f:

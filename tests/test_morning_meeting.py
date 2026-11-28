@@ -1,0 +1,88 @@
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+KIT = ROOT / 'skills' / 'morning-meeting' / 'kit'
+ENGINE = re.compile(r'<script>\n\(\(\) => \{\n  const \$ = id.*?</script>', re.S)
+
+# Next Up cases, run by node against kit/nextup.js. o = owner op, e = visitor presented event.
+NEXTUP_CASES = r'''
+const { fold, firstMeetingOfMonth } = require(process.argv[1]);
+const o = (id, d) => ({ id, by: 'owner', data: { kind: 'nextup', ...d } });
+const e = (id, date, host, by = 'visitor') => ({ id, by, data: { kind: 'presented', date, host } });
+const roster = (id, hosts, from = '2026-01-01') => o(id, { op: 'roster', hosts, from });
+const out = {};
+// Duplicates across a rotation reset: events before the new roster's `from` don't count; one per date.
+out.reset = fold([roster(1, ['A', 'B', 'C']), roster(5, ['A', 'B', 'C'], '2026-02-01')],
+  [e(1, '2026-01-10', 'A'), e(2, '2026-01-11', 'B'), e(3, '2026-02-02', 'B'), e(4, '2026-02-02', 'B'), e(5, '2026-02-02', 'C')]).next;
+// A late first presentation (posted after later dates) still counts.
+out.late = fold([roster(1, ['A', 'B', 'C'])], [e(1, '2026-01-12', 'B'), e(9, '2026-01-11', 'A')]).next;
+// A reopened archived meeting (same date presented again) doesn't count twice.
+out.reopened = fold([roster(1, ['A', 'B', 'C'])], [e(1, '2026-01-10', 'A'), e(2, '2026-01-10', 'A'), e(3, '2026-01-10', 'B')]).next;
+// An Out host is skipped and, back In, comes up in turn.
+out.away = fold([roster(1, ['A', 'B', 'C']), o(2, { op: 'out', host: 'B' })], [e(1, '2026-01-10', 'A')]).next;
+out.back = fold([roster(1, ['A', 'B', 'C']), o(2, { op: 'out', host: 'B' }), o(3, { op: 'in', host: 'B' })], [e(1, '2026-01-10', 'A')]).next;
+// A visitor record shaped like an owner op, and an owner-shaped event, are ignored; unknown hosts too.
+out.forged = fold([roster(1, ['A', 'B']), { id: 2, by: 'visitor', data: { kind: 'nextup', op: 'roster', hosts: ['M'] } }],
+  [e(1, '2026-01-10', 'A', 'owner'), e(2, '2026-01-11', 'M')]).next;
+// The owner's uncross beats the event for that host and date, whatever the ids.
+out.uncross = fold([roster(1, ['A', 'B']), o(2, { op: 'uncross', host: 'A', date: '2026-01-10' })], [e(99, '2026-01-10', 'A')]).next;
+// A full round starts the next one.
+out.round = fold([roster(1, ['A', 'B'])], [e(1, '2026-01-10', 'A'), e(2, '2026-01-11', 'B'), e(3, '2026-01-12', 'A')]).next;
+// 25 pending events in any id order.
+const many = Array.from({ length: 25 }, (_, k) => e(100 - k, `2026-03-${String(k + 1).padStart(2, '0')}`, ['A', 'B', 'C', 'D'][k % 4]));
+out.backlog = fold([roster(1, ['A', 'B', 'C', 'D'])], many).next;
+// First meeting of the month comes from the schedule: Dec 2026 starts on a Tuesday; a Mon-only meeting's is the 7th.
+out.firstMon = firstMeetingOfMonth([1], '2026-12-15');
+out.firstWeekday = firstMeetingOfMonth([1, 2, 3, 4, 5], '2026-11-20');
+console.log(JSON.stringify(out));
+'''
+
+
+class MorningMeetingKit(unittest.TestCase):
+    def test_kit_slots(self):
+        meeting = (KIT / 'meeting.html').read_text()
+        self.assertEqual(meeting.count('<script type="application/json" id="record"></script>'), 1)
+        self.assertIn('/*RENDER_JS*/', meeting)
+        self.assertIn('"__EVENTS_URL__"', meeting)
+        self.assertNotIn('STORE', meeting)                       # a deck never carries the Store URL
+        self.assertNotIn('no-referrer', meeting)                 # outputs keep the default, so YouTube plays
+        builder = (KIT / 'builder.html').read_text()
+        for slot in ('__DECK_JSON__', '__STORE_DATA__', '__EVENTS_DATA__', '__FINISH_URL__', '__HOST__', '/*NEXTUP_JS*/'):
+            self.assertIn(slot, builder)
+        setup = (KIT / 'setup.html').read_text()
+        for slot in ('__STORE_DATA__', '__OWNER_KEY__', '__EVENTS_DATA__', '__BUILDERS_JSON__', "redirect: 'error'"):
+            self.assertIn(slot, setup)
+        for page in (builder, setup):
+            self.assertIn('<meta name="referrer" content="no-referrer">', page)
+            for a in re.findall(r"\.target = '_blank'[^;]*;[^\n]*", page):
+                self.assertIn('noreferrer', a)
+
+    def test_meeting_engine_matches_deck(self):
+        deck = (ROOT / 'skills' / 'deck' / 'template.html').read_text()
+        meeting = (KIT / 'meeting.html').read_text()
+        self.assertEqual(ENGINE.search(meeting).group(0), ENGINE.search(deck).group(0))
+
+    @unittest.skipUnless(shutil.which('node'), 'node not installed')
+    def test_next_up_fold(self):
+        run = subprocess.run(['node', '-e', NEXTUP_CASES, str(KIT / 'nextup.js')], capture_output=True, text=True, check=True)
+        out = json.loads(run.stdout)
+        self.assertEqual(out['reset'], ['A', 'C'])
+        self.assertEqual(out['late'], ['C'])
+        self.assertEqual(out['reopened'], ['B', 'C'])
+        self.assertEqual(out['away'], ['C'])
+        self.assertEqual(out['back'], ['B', 'C'])
+        self.assertEqual(out['forged'], ['A', 'B'])
+        self.assertEqual(out['uncross'], ['A', 'B'])
+        self.assertEqual(out['round'], ['B'])
+        self.assertEqual(out['backlog'], ['B', 'C', 'D'])
+        self.assertEqual(out['firstMon'], '2026-12-07')
+        self.assertEqual(out['firstWeekday'], '2026-11-02')
+
+
+if __name__ == '__main__':
+    unittest.main()

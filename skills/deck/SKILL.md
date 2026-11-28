@@ -35,6 +35,16 @@ python3 "$SK/tools/pptx2slides.py" extracted 1 5 slides.html
 
 Paste the generated `<section class="abs">` blocks into `#stage`. The importer preserves positioned text, pictures, crops, basic shapes and click animations; it is not a full PowerPoint renderer. Images are embedded as supplied, fonts fall back to installed fonts, and unsupported features need manual rebuilding. Compare each imported slide visually to the original. `deckCheck()` excludes absolute-layout imports because deliberate bleed is common. To resize large extracted images first, use `shrink.py extracted` and import from `extracted-small`.
 
+### A deck others fill in
+
+A template is a deck whose slides come from a JSON record, for example a daily meeting deck built from that day's data.
+
+- **Slot and renderer.** Keep `<script type="application/json" id="record"></script>` empty in the template, and define `window.deckRender = record => { … }` in a script before the engine. When the slot holds JSON, `deckRender` builds the `<section>`s before the first `deckInit()`. Build text with `textContent`, never `innerHTML`. With an empty slot the page is an ordinary static deck. A preview that re-renders calls `deckInit()` again, which re-collects the slides and keeps `#N`.
+- **Video.** YouTube `data-src` iframes are driven over the IFrame API: they play on arrival and pause on blank (B). Add `data-advance` to an iframe to move to the next slide when its video ends; without it the slide stays so the speaker can talk. The clicker keeps focus. TikTok embeds are advanced by hand.
+- **Assets.** A hosted template is one HTML file with no image bytes inside. `fillable.py extract deck.html out/` moves `data:` images and relative files into `out/assets/`, with a root `index.html`. Paths outside the deck folder are refused, symlinks included. `fillable.py publish out/ <name>` (with `--id N` to update) uploads `out/assets/` through `sitesync.py` and writes `out/template.html` with absolute asset URLs.
+- **Hosted on Simple Sites.** Publish `template.html` as a page, then link a builder page to it with the `site_template` tool. The builder (a form or app page) POSTs the record as JSON, with a `date` of `YYYY-MM-DD` and a `title`, to its own absolute `finish_url`. The server embeds the record and publishes one output page per date, and re-finishing that date updates the same address. From chat, `site_fill(template, record)` does the same without a builder.
+- **Standalone.** `fillable.py fill template.html record.json out/` embeds the record locally, with every `<` escaped, and writes a static folder. You can open it from disk or put it on any host. No account is needed.
+
 ## 3. Look and verify
 
 Open `index.html` from disk. If browser automation cannot open `file://`, serve only the deck folder:

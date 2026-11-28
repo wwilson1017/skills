@@ -145,7 +145,8 @@ class ProtocolTests(unittest.TestCase):
         (self.folder / '.hidden/file').write_text('hidden')
         (self.folder / 'duplicate.txt').write_text('0')
         with contextlib.redirect_stdout(io.StringIO()) as output:
-            sync.sync(self.folder, 'demo')
+            site = sync.sync(self.folder, 'demo')
+        self.assertEqual(site['id'], 42)                   # fillable.py reads the address from the return value
         self.assertIn('Site id: 42', output.getvalue())
         self.assertNotIn(self.agent, output.getvalue())
         self.assertEqual(len(self.uploaded), 13)

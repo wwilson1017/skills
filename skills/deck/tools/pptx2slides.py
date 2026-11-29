@@ -7,6 +7,7 @@ Handles: crops, rotation, run highlight, shape fill/border/glow, autofit fontSca
 click animations (entrance -> .step, exit -> .out), YouTube videos (iframe over the poster). Skips slide numbers.
 """
 import base64, html, mimetypes, os, re, sys
+from pathlib import Path
 import xml.etree.ElementTree as ET
 
 P = 'http://schemas.openxmlformats.org/presentationml/2006/main'
@@ -25,12 +26,21 @@ img_cache = {}
 def color(el):
     if el is None: return None
     c = el.find('a:srgbClr', ns)
-    if c is not None: return '#' + c.get('val')
+    if c is not None: return '#' + c.get('val') if re.fullmatch(r'[0-9A-Fa-f]{6}', c.get('val') or '') else None   # only hex reaches CSS/SVG
     c = el.find('a:schemeClr', ns)
     return theme.get(c.get('val')) if c is not None else None
 
 
+def inside(path):
+    """Resolve a path from the package (symlinks included); refuse anything outside the extracted folder."""
+    real = Path(path).resolve()
+    if not real.is_relative_to(Path(root_dir).resolve()):
+        sys.exit(f'refused: {path} is outside {root_dir}')
+    return str(real)
+
+
 def image_uri(path):
+    path = inside(path)
     if path not in img_cache:
         # Preserve the original image and transparency; no platform-specific helper.
         # Resize large assets in the extracted folder with shrink.py before importing.
@@ -98,7 +108,9 @@ def text_shape(sp, g, defaults, cls):
             lat = rp.find('a:latin', ns) if rp is not None else None
             face = (lat.get('typeface') if lat is not None else None) or d.get('font') or 'Arial'
             fam, wt = FONTS.get(face, (face, 700 if rp is not None and rp.get('b') == '1' else 400))
-            st = f'font-family:\'{fam}\',sans-serif;font-weight:{wt};font-size:{sz:.1f}px;'
+            safe_fam = fam.replace("'", "\\'")                # CSS string escape for the one quote the pattern allows
+            fam = f"'{safe_fam}'," if re.fullmatch(r"[A-Za-z0-9 ,'-]{1,64}", fam) else ''   # any other name is dropped
+            st = f'font-family:{fam}sans-serif;font-weight:{wt};font-size:{sz:.1f}px;'
             c = color(rp.find('a:solidFill', ns)) if rp is not None else None
             if c: st += f'color:{c};'
             if rp is not None and rp.get('i') == '1': st += 'font-style:italic;'
@@ -140,7 +152,7 @@ def line_shape(el, g, cls):
 
 
 def pic_shape(el, g, rels, cls, links):
-    path = os.path.normpath(f'{root_dir}/ppt/slides/' + rels[el.find('.//a:blip', ns).get(f'{{{R}}}embed')])
+    path = inside(f'{root_dir}/ppt/slides/' + rels[el.find('.//a:blip', ns).get(f'{{{R}}}embed')])
     sr = el.find('.//a:srcRect', ns)
     l, t, r, b = [int(sr.get(k, 0)) / 100000 if sr is not None else 0 for k in 'ltrb']
     iw, ih = g['w'] / (1 - l - r), g['h'] / (1 - t - b)

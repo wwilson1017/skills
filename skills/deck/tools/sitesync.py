@@ -195,7 +195,7 @@ def sync(folder, name=None, site_id=None):
         if result.get('status') == 'published':
             site = result['site']
             print(f"Published: {site['address']}\nSite id: {site['id']}")
-            return
+            return site
         if result.get('status') != 'upload':
             raise SyncError('Unexpected sync status from the server')
         missing = result['missing']

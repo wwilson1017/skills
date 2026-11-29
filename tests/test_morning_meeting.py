@@ -91,12 +91,28 @@ class MorningMeetingKit(unittest.TestCase):
             if body['action'] == 'rotate':
                 links[args['project']] = f'https://x/api/b/new{args["project"]}'
             return {'url': links.get(args['project'])}
-        with mock.patch.object(setup, 'read', return_value={'projects': [{'id': 7, 'name': 'safety'}, {'id': 8, 'name': 'OFI'}]}), \
-                mock.patch.object(setup, 'command', command):
-            out = setup.board_links('L', setup.BOARDS)
+        slides = [{'type': 'board', 'board': k} for k in ('safety', 'ofi', 'henkaten')] + [{'type': 'text'}]
+        found = {'projects': [{'id': 7, 'name': 'safety'}, {'id': 8, 'name': 'OFI'}], 'archived': []}
+        with mock.patch.object(setup, 'read', return_value=found) as read, mock.patch.object(setup, 'command', command):
+            out = setup.board_links('L', setup.BOARDS, slides)
+        read.assert_called_once_with('L', 'BOARDS', include_archived='true')
         self.assertEqual(out, {'safety': 'https://x/api/b/new7', 'ofi': 'https://x/api/b/old', 'henkaten': 'https://x/api/b/new9'})
         self.assertEqual([c for c in calls if c[0] == 'CREATE_BOARD'], [('CREATE_BOARD', {'name': 'Henkaten'}, {})])
         self.assertNotIn(('BOARD_LINK', {'action': 'rotate'}, {'project': 8}), calls)   # a live link is kept
+
+    def test_setup_touches_only_the_boards_the_slides_use(self):
+        sys.path.insert(0, str(ROOT / 'skills' / 'morning-meeting' / 'tools'))
+        import setup
+        command = mock.Mock(side_effect=AssertionError('no command'))
+        with mock.patch.object(setup, 'read', side_effect=AssertionError('no read')), mock.patch.object(setup, 'command', command):
+            self.assertEqual(setup.board_links('L', setup.BOARDS, [{'type': 'text'}]), {})
+        # An archived board of that name stops setup with a plain message, and makes nothing.
+        found = {'projects': [], 'archived': [{'id': 3, 'name': 'Safety'}]}
+        with mock.patch.object(setup, 'read', return_value=found), mock.patch.object(setup, 'command', command):
+            with self.assertRaises(SystemExit) as stop:
+                setup.board_links('L', setup.BOARDS, [{'type': 'board', 'board': 'safety'}])
+        self.assertIn('"Safety" is archived', str(stop.exception))
+        command.assert_not_called()
 
     def test_meeting_engine_matches_deck(self):
         deck = (ROOT / 'skills' / 'deck' / 'template.html').read_text()

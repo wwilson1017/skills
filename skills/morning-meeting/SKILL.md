@@ -51,7 +51,7 @@ Kit files are in `kit/`. `tools/setup.py` creates the pages and fills them in.
 
 A slide `{"type": "board", "title": "Safety", "board": "safety"}` shows a Projects board live: its open cards with their owner, a **+ Add** form (title, optional owner) and a **Done** button per card. It talks to the board through a **board link** (`BOARD_LINK` / `board_link`, main agent link only), a public address that reaches that one board and nothing else. Anyone holding the deck can add and close cards; that is the room workflow.
 
-- `setup.py` gets or creates the Safety, OFI and Henkaten boards by name (a second meeting reuses them; `"boards"` in `meeting.json` renames them) and gets each board's link, minting one if it has none. The links go into Meeting and the Builders' Preview copy. They are in `state.json` as `boards`.
+- `setup.py` gets or creates only the boards the slides use (Safety, OFI, Henkaten), by name: a second meeting reuses them, and `"boards"` in `meeting.json` renames them. It gets each board's link, minting one if it has none. If a project of that name is archived, setup stops and says so: restore it in Projects or rename it. The links go into Meeting and the Builders' Preview copy. They are in `state.json` as `boards`.
 - An owner is the card's first notes line, `Owner: <name>`; no other notes leave the board.
 - In Builder Preview the slide only reads: + Add and Done are disabled.
 - Turn a link off (or make a new one) from the board's ••• menu → **Share link**, or `BOARD_LINK` with `off` / `rotate`. Published decks then show "Link turned off". `setup.py … --boards` republishes Meeting and the Builders with the current links (minting one where a link is off); re-Finish today's deck to give it the new link.

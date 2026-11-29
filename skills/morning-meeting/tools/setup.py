@@ -135,12 +135,23 @@ def unpublish_quietly(link, site_id):
 BOARDS = {'safety': 'Safety', 'ofi': 'OFI', 'henkaten': 'Henkaten'}
 
 
-def board_links(link, names):
-    """Each board's link, by key: the board found by name (a second meeting reuses it) or made, and its current link,
-    or a new one when it has none (a restore turns every board link off)."""
-    have = {p['name'].lower(): p['id'] for p in read(link, 'BOARDS')['projects']}
+def board_links(link, names, slides):
+    """The link of each board the slides use, by key: the board found by name (a second meeting reuses it) or made,
+    and its current link, or a new one when it has none (a restore turns every board link off). A meeting with no
+    board slides touches no board. An archived board of that name stops setup: no command restores a project, and
+    a new one can't take its name."""
+    used = {s.get('board') for s in slides if s.get('type') == 'board'}
+    if not used:
+        return {}
+    found = read(link, 'BOARDS', include_archived='true')
+    have = {p['name'].lower(): p['id'] for p in found['projects']}
+    archived = {p['name'].lower() for p in found.get('archived', [])}
     out = {}
     for key, name in names.items():
+        if key not in used:
+            continue
+        if name.lower() not in have and name.lower() in archived:
+            sys.exit(f'The project "{name}" is archived. Restore it in Projects (or rename it), then run this again.')
         board = have.get(name.lower()) or command(link, 'CREATE_BOARD', {'name': name})['project']['id']
         out[key] = (command(link, 'BOARD_LINK', {'action': 'get'}, project=board)['url']
                     or command(link, 'BOARD_LINK', {'action': 'rotate'}, project=board)['url'])
@@ -236,7 +247,7 @@ def main():
             owner_write(s['store'], key, record)
     else:
         sys.exit(__doc__)
-    s['boards'] = board_links(link, cfg.get('boards', BOARDS))
+    s['boards'] = board_links(link, cfg.get('boards', BOARDS), cfg['slides'])
     populate(link, kit, s['store'], s['events'], s['meeting'], s['setup'], s['builders'], s['owner_key'], s['boards'])
     save(state_file, s)
     print(f'Setup page (keep private): {s["setup"]["address"]}')

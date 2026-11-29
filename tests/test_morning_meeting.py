@@ -11,7 +11,7 @@ ENGINE = re.compile(r'<script>\n\(\(\) => \{\n  const \$ = id.*?</script>', re.S
 
 # Next Up cases, run by node against kit/nextup.js. o = owner op, e = visitor presented event.
 NEXTUP_CASES = r'''
-const { fold, firstMeetingOfMonth } = require(process.argv[1]);
+const { fold, after, firstMeetingOfMonth } = require(process.argv[1]);
 const o = (id, d) => ({ id, by: 'owner', data: { kind: 'nextup', ...d } });
 const e = (id, date, host, by = 'visitor') => ({ id, by, data: { kind: 'presented', date, host } });
 const roster = (id, hosts, from = '2026-01-01') => o(id, { op: 'roster', hosts, from });
@@ -39,6 +39,12 @@ out.backlog = fold([roster(1, ['A', 'B', 'C', 'D'])], many).next;
 // First meeting of the month comes from the schedule: Dec 2026 starts on a Tuesday; a Mon-only meeting's is the 7th.
 out.firstMon = firstMeetingOfMonth([1], '2026-12-15');
 out.firstWeekday = firstMeetingOfMonth([1, 2, 3, 4, 5], '2026-11-20');
+// The closing slide's Next up: never this meeting's host, starting from the host after them.
+const four = fold([roster(1, ['A', 'B', 'C', 'D'])], [e(1, '2026-01-10', 'B')]);      // next: A, C, D
+out.afterA = after(four, 'A');
+out.afterC = after(four, 'C');
+out.afterLast = after(fold([roster(1, ['A', 'B', 'C'])], [e(1, '2026-01-10', 'A'), e(2, '2026-01-11', 'B')]), 'C');
+out.afterStranger = after(four, 'Z');
 console.log(JSON.stringify(out));
 '''
 
@@ -80,6 +86,10 @@ class MorningMeetingKit(unittest.TestCase):
         self.assertEqual(out['uncross'], ['A', 'B'])
         self.assertEqual(out['round'], ['B'])
         self.assertEqual(out['backlog'], ['B', 'C', 'D'])
+        self.assertEqual(out['afterA'], ['C', 'D'])
+        self.assertEqual(out['afterC'], ['D', 'A'])
+        self.assertEqual(out['afterLast'], ['A', 'B'])
+        self.assertEqual(out['afterStranger'], ['A', 'C', 'D'])
         self.assertEqual(out['firstMon'], '2026-12-07')
         self.assertEqual(out['firstWeekday'], '2026-11-02')
 

@@ -61,6 +61,17 @@
     return null;
   }
 
-  const api = { fold, firstMeetingOfMonth, isDate };
+  // Who comes after `host` presents: the rest of this round (a new round when host is its last), starting from the
+  // host after them in roster order. Today's host is never in it. A host not on the roster leaves the list as it is.
+  function after(state, host) {
+    const at = state.hosts.indexOf(host);
+    if (at < 0) return state.next;
+    let rest = state.next.filter(h => h !== host);
+    if (!rest.length) rest = state.hosts.filter(h => h !== host && !state.out.includes(h));
+    const n = state.hosts.length, pos = h => (state.hosts.indexOf(h) - at + n) % n;
+    return rest.sort((a, b) => pos(a) - pos(b));
+  }
+
+  const api = { fold, after, firstMeetingOfMonth, isDate };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.NextUp = api;
 })(this);

@@ -53,7 +53,7 @@
   const d = new Date();
   $('date').value = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
   $('host').textContent = HOST;
-  let template = null, next = [];
+  let template = null, state = { hosts: [], out: [], next: [] };
 
   // Page forward with since-id in batches of 20, keeping only records whose server-set `by` is the one asked for.
   async function readAll(url, by) {
@@ -93,7 +93,7 @@
     const slides = template.slides.map((s, k) => {
       const out = { ...s };
       document.querySelectorAll(`[data-k="${k}"]`).forEach(i => out[i.dataset.f] = i.value);
-      if (s.nextup) out.text = next.length ? 'Next up: ' + next.slice(0, 3).join(', ') : '';
+      if (s.nextup) { const up = NextUp.after(state, HOST).slice(0, 3); out.text = up.length ? 'Next up: ' + up.join(', ') : ''; }
       delete out.nextup;
       return out;
     });
@@ -152,9 +152,8 @@
       const t = latest('template'), today = latest('today');
       if (!t || !Array.isArray(t.data.slides)) throw new Error('no template yet: ask the owner to finish setup');
       template = t.data;
-      const state = NextUp.fold(store, events);
-      next = state.next;
-      $('nextup').replaceChildren(...next.map(h => Object.assign(document.createElement('li'), { textContent: h })));
+      state = NextUp.fold(store, events);
+      $('nextup').replaceChildren(...state.next.map(h => Object.assign(document.createElement('li'), { textContent: h })));
       if (today) {
         const hours = Math.round((Date.now() - Date.parse(today.at)) / 36e5);
         $('today').textContent = `Today's GTD record: ${hours < 1 ? 'under an hour' : hours + ' hours'} old.`;

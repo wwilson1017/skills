@@ -6,13 +6,16 @@ usage: setup.py <agent-link-file> <meeting.json> <state.json> [--repair | --revo
 --revoke <host>: unpublish that host's Builder and move the Store (a fresh page with the owner records copied over
 and a new key; the old Store is unpublished), so the host's copy of the Store URL stops working. Setup and the other
 Builders are republished with the new Store URL.
---repair, after a restore (which turns every grant off): unpublish every old Builder, publish fresh Builders for the
-hosts in meeting.json (the roster the owner confirmed in chat, never one read from the restored Setup), move the
-Store, and republish Setup and Meeting.
+--repair, after a restore (which turns every grant off and can bring retired pages back): copy the newest Store that
+still exists (or start from meeting.json if none does) to a fresh Store, unpublish every current and retired Store and
+Builder, publish fresh Builders for the hosts in meeting.json (the roster the owner confirmed in chat, never one read
+from the restored Setup), and republish Setup and Meeting.
 
 meeting.json: {"title": "...", "schedule": [1,2,3,4,5], "hosts": ["Ana", "Ben"], "from": "YYYY-MM-DD",
                "slides": [{"type": "text"|"picture"|"video", ...}]}   (picture src: an absolute URL on the assets site)
-The state file holds the owner key and every Builder link, so it is written mode 600. Keep it private.
+The state file holds the owner key and every Builder link, so it is written mode 600. Keep it private. It also
+lists every Store and Builder ever revoked or replaced ("retired"), and it is rewritten after each step: if a run
+stops part-way, run the same command again.
 """
 import json
 import os
@@ -92,16 +95,19 @@ def new_store(link):
     return store, command(link, 'SITE_OWNER_KEY', {'action': 'rotate'}, id=store['id'])['owner_key']
 
 
-def move_store(link, old, drop_host=None):
-    """A fresh Store with the old one's owner records (template and today: the latest; Next Up ops: all, in order),
-    then the old Store unpublished, so every copy of its URL stops answering."""
+def owner_records(link, store_id):
+    """A Store's owner records, oldest first (SITE_DATA reads an unpublished page too)."""
     records, since = [], 0
     while True:
-        page = read(link, 'SITE_DATA', id=old['id'], since=since, limit=200)
+        page = read(link, 'SITE_DATA', id=store_id, since=since, limit=200)
         records += [r['data'] for r in page['records'] if r['by'] == 'owner' and isinstance(r['data'], dict)]
         if not page['more']:
-            break
+            return records
         since = page['next']
+
+
+def move_store(link, records, drop_host=None):
+    """A fresh Store with these owner records (template and today: the latest; Next Up ops: all, in order)."""
     latest = {k: [r for r in records if r.get('kind') == k][-1:] for k in ('template', 'today')}
     ops = [r for r in records if r.get('kind') == 'nextup']
     if drop_host:
@@ -109,8 +115,15 @@ def move_store(link, old, drop_host=None):
     store, key = new_store(link)
     for record in latest['template'] + ops + latest['today']:
         owner_write(store, key, record)
-    command(link, 'UNPUBLISH', id=old['id'])
     return store, key
+
+
+def unpublish_quietly(link, site_id):
+    """Take a page down; a page a restore removed (or one already down) is fine."""
+    try:
+        command(link, 'UNPUBLISH', id=site_id)
+    except SystemExit as exc:
+        print(f'note: page {site_id} not taken down ({str(exc)[:80]})', file=sys.stderr)
 
 
 def populate(link, kit, store, events, meeting, setup, builders, key):
@@ -137,43 +150,72 @@ def new_builders(link, hosts, meeting):
     return builders
 
 
+def save(state_file, state):
+    """Written after every step, so a crash part-way can be resumed by running the same command again."""
+    fd = os.open(state_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w') as f:
+        json.dump(state, f, indent=1)
+
+
+def initial_records(cfg):
+    return [{'kind': 'template', 'title': cfg['title'], 'schedule': cfg['schedule'], 'slides': cfg['slides']},
+            {'kind': 'nextup', 'op': 'roster', 'hosts': cfg['hosts'], 'from': cfg['from']}]
+
+
 def main():
     link_file, meeting_file, state_file, *mode = sys.argv[1:]
     link = Path(link_file).read_text().strip()
     cfg = json.loads(Path(meeting_file).read_text())
     kit = {name: (KIT / name).read_text() for name in ('meeting.html', 'builder.html', 'setup.html', 'render.js', 'nextup.js')}
 
-    if mode[:1] == ['--revoke']:
+    if mode[:1] == ['--revoke'] and len(mode) == 2:
         s = json.loads(Path(state_file).read_text())
-        host = mode[1]
-        command(link, 'UNPUBLISH', id=s['builders'].pop(host)['id'])
-        store, key = move_store(link, s['store'], drop_host=host)
-        events, meeting, setup, builders = s['events'], s['meeting'], s['setup'], s['builders']
+        s.setdefault('retired', [])
+        old_builder, old_store = s['builders'].pop(mode[1]), s['store']
+        s['retired'] += [{'kind': 'builder', 'id': old_builder['id']}, {'kind': 'store', 'id': old_store['id']}]
+        save(state_file, s)
+        unpublish_quietly(link, old_builder['id'])
+        s['store'], s['owner_key'] = move_store(link, owner_records(link, old_store['id']), drop_host=mode[1])
+        save(state_file, s)
+        unpublish_quietly(link, old_store['id'])  # after the copy, so every copy of its URL stops answering
     elif mode == ['--repair']:
+        # A restore rewrites the pages: Stores and Builders made after the snapshot may be gone, and retired ones
+        # come back published. So retire everything this meeting ever had, copy from whichever Store still exists
+        # (the newest), and take every old page down.
         s = json.loads(Path(state_file).read_text())
-        events, meeting, setup = s['events'], s['meeting'], s['setup']
-        for page in s['builders'].values():
-            command(link, 'UNPUBLISH', id=page['id'])
-        builders = new_builders(link, cfg['hosts'], meeting)
-        store, key = move_store(link, s['store'])
+        s.setdefault('retired', [])
+        s['retired'] += [{'kind': 'builder', 'id': p['id']} for p in s['builders'].values()]
+        if s.get('store'):
+            s['retired'].append({'kind': 'store', 'id': s['store']['id']})
+        s['builders'], s['store'] = {}, None
+        save(state_file, s)
+        live = {p['id'] for p in read(link, 'SITES', kind='page')['sites']}
+        stores = sorted({r['id'] for r in s['retired'] if r['kind'] == 'store'} & live)
+        records = owner_records(link, stores[-1]) if stores else initial_records(cfg)
+        s['store'], s['owner_key'] = move_store(link, records)
+        save(state_file, s)
+        for r in s['retired']:
+            if r['id'] in live:
+                unpublish_quietly(link, r['id'])
+        s['builders'] = new_builders(link, cfg['hosts'], s['meeting'])
+        save(state_file, s)
     elif not mode:
         # Create every page with placeholder content to learn its id and addresses, then populate.
-        events, meeting, setup = publish(link, 'events', 'shared'), publish(link, 'meeting'), publish(link, 'setup')
-        command(link, 'PUBLISH', {'content': EMPTY}, id=events['id'])
-        builders = new_builders(link, cfg['hosts'], meeting)
-        store, key = new_store(link)
-        owner_write(store, key, {'kind': 'template', 'title': cfg['title'], 'schedule': cfg['schedule'], 'slides': cfg['slides']})
-        owner_write(store, key, {'kind': 'nextup', 'op': 'roster', 'hosts': cfg['hosts'], 'from': cfg['from']})
+        s = {'events': publish(link, 'events', 'shared'), 'meeting': publish(link, 'meeting'), 'setup': publish(link, 'setup'),
+             'retired': []}
+        command(link, 'PUBLISH', {'content': EMPTY}, id=s['events']['id'])
+        s['builders'] = new_builders(link, cfg['hosts'], s['meeting'])
+        s['store'], key = new_store(link)
+        s['owner_key'] = key
+        save(state_file, s)
+        for record in initial_records(cfg):
+            owner_write(s['store'], key, record)
     else:
         sys.exit(__doc__)
-    populate(link, kit, store, events, meeting, setup, builders, key)
-
-    state = {'store': store, 'events': events, 'meeting': meeting, 'setup': setup, 'builders': builders, 'owner_key': key}
-    fd = os.open(state_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, 'w') as f:
-        json.dump(state, f, indent=1)
-    print(f'Setup page (keep private): {setup["address"]}')
-    for host, page in builders.items():
+    populate(link, kit, s['store'], s['events'], s['meeting'], s['setup'], s['builders'], s['owner_key'])
+    save(state_file, s)
+    print(f'Setup page (keep private): {s["setup"]["address"]}')
+    for host, page in s['builders'].items():
         print(f'Builder for {host}: {page["address"]}')
     print(f'State with the owner key: {state_file} (mode 600)')
 

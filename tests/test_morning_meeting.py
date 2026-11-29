@@ -3,7 +3,9 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / 'skills' / 'morning-meeting' / 'kit'
@@ -55,6 +57,7 @@ class MorningMeetingKit(unittest.TestCase):
         self.assertEqual(meeting.count('<script type="application/json" id="record"></script>'), 1)
         self.assertIn('/*RENDER_JS*/', meeting)
         self.assertIn('"__EVENTS_URL__"', meeting)
+        self.assertIn('window.DECK_BOARDS = "__BOARDS__"', meeting)
         self.assertNotIn('STORE', meeting)                       # a deck never carries the Store URL
         self.assertNotIn('no-referrer', meeting)                 # outputs keep the default, so YouTube plays
         builder = (KIT / 'builder.html').read_text()
@@ -67,6 +70,33 @@ class MorningMeetingKit(unittest.TestCase):
             self.assertIn('<meta name="referrer" content="no-referrer">', page)
             for a in re.findall(r"\.target = '_blank'[^;]*;[^\n]*", page):
                 self.assertIn('noreferrer', a)
+
+    def test_board_slides_read_only_in_preview(self):
+        render = (KIT / 'render.js').read_text()
+        self.assertIn("s.type === 'board'", render)
+        self.assertIn('const ro = !!window.DECK_PREVIEW', render)
+        self.assertIn('for (const i of [title, owner, add]) i.disabled = ro', render)
+        self.assertIn('btn.disabled = ro', render)
+        self.assertIn('if (ro || !title.value.trim()) return', render)   # no write even if a button is re-enabled
+        self.assertIn("'Link turned off'", render)
+
+    def test_setup_reuses_boards_and_mints_links(self):
+        sys.path.insert(0, str(ROOT / 'skills' / 'morning-meeting' / 'tools'))
+        import setup
+        calls, links = [], {7: None, 8: 'https://x/api/b/old'}
+        def command(link, name, body=None, **args):
+            calls.append((name, body, args))
+            if name == 'CREATE_BOARD':
+                return {'project': {'id': 9}}
+            if body['action'] == 'rotate':
+                links[args['project']] = f'https://x/api/b/new{args["project"]}'
+            return {'url': links.get(args['project'])}
+        with mock.patch.object(setup, 'read', return_value={'projects': [{'id': 7, 'name': 'safety'}, {'id': 8, 'name': 'OFI'}]}), \
+                mock.patch.object(setup, 'command', command):
+            out = setup.board_links('L', setup.BOARDS)
+        self.assertEqual(out, {'safety': 'https://x/api/b/new7', 'ofi': 'https://x/api/b/old', 'henkaten': 'https://x/api/b/new9'})
+        self.assertEqual([c for c in calls if c[0] == 'CREATE_BOARD'], [('CREATE_BOARD', {'name': 'Henkaten'}, {})])
+        self.assertNotIn(('BOARD_LINK', {'action': 'rotate'}, {'project': 8}), calls)   # a live link is kept
 
     def test_meeting_engine_matches_deck(self):
         deck = (ROOT / 'skills' / 'deck' / 'template.html').read_text()

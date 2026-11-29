@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Set up a morning meeting on Simple Sites: create the pages, then populate them. Python standard library only.
 
-usage: setup.py <agent-link-file> <meeting.json> <state.json> [--repair | --revoke <host>]
+usage: setup.py <agent-link-file> <meeting.json> <state.json> [--repair | --revoke <host> | --boards]
 
 --revoke <host>: unpublish that host's Builder and move the Store (a fresh page with the owner records copied over
 and a new key; the old Store is unpublished), so the host's copy of the Store URL stops working. Setup and the other
@@ -10,9 +10,15 @@ Builders are republished with the new Store URL.
 still exists (or start from meeting.json if none does) to a fresh Store, unpublish every current and retired Store and
 Builder, publish fresh Builders for the hosts in meeting.json (the roster the owner confirmed in chat, never one read
 from the restored Setup), and republish Setup and Meeting.
+--boards: republish Meeting, Setup and the Builders with each board's current link (after one was turned off or
+rotated).
 
 meeting.json: {"title": "...", "schedule": [1,2,3,4,5], "hosts": ["Ana", "Ben"], "from": "YYYY-MM-DD",
-               "slides": [{"type": "text"|"picture"|"video", ...}]}   (picture src: an absolute URL on the assets site)
+               "slides": [{"type": "text"|"picture"|"video"|"board", ...}]}   (picture src: an absolute URL on the assets
+               site; a board slide names its board by key: {"type": "board", "title": "Safety", "board": "safety"})
+               optional "boards": {"safety": "Safety", "ofi": "OFI", "henkaten": "Henkaten"} (key -> Projects board name)
+Every run gets or creates those Projects boards (a second meeting reuses them) and each one's board link (minting one
+where a link is off); Meeting and the Builders' Preview carry the links.
 The state file holds the owner key and every Builder link, so it is written mode 600. Keep it private. It also
 lists every Store and Builder ever revoked or replaced ("retired"), and it is rewritten after each step: if a run
 stops part-way, run the same command again.
@@ -126,9 +132,25 @@ def unpublish_quietly(link, site_id):
         print(f'note: page {site_id} not taken down ({str(exc)[:80]})', file=sys.stderr)
 
 
-def populate(link, kit, store, events, meeting, setup, builders, key):
-    """Meeting knows only the Events URL (Preview's copy not even that); Builders and Setup get the Store URL."""
-    deck = kit['meeting.html'].replace('/*RENDER_JS*/', kit['render.js'])
+BOARDS = {'safety': 'Safety', 'ofi': 'OFI', 'henkaten': 'Henkaten'}
+
+
+def board_links(link, names):
+    """Each board's link, by key: the board found by name (a second meeting reuses it) or made, and its current link,
+    or a new one when it has none (a restore turns every board link off)."""
+    have = {p['name'].lower(): p['id'] for p in read(link, 'BOARDS')['projects']}
+    out = {}
+    for key, name in names.items():
+        board = have.get(name.lower()) or command(link, 'CREATE_BOARD', {'name': name})['project']['id']
+        out[key] = (command(link, 'BOARD_LINK', {'action': 'get'}, project=board)['url']
+                    or command(link, 'BOARD_LINK', {'action': 'rotate'}, project=board)['url'])
+    return out
+
+
+def populate(link, kit, store, events, meeting, setup, builders, key, boards):
+    """Meeting knows only the Events URL (Preview's copy not even that) and the board links; Builders and Setup get the
+    Store URL."""
+    deck = fill(kit['meeting.html'].replace('/*RENDER_JS*/', kit['render.js']), BOARDS=script_json(boards))
     command(link, 'PUBLISH', {'content': fill(deck, EVENTS_URL=json.dumps(events['data_url']))}, id=meeting['id'])
     preview_deck = fill(deck, EVENTS_URL='""')
     for host, page in builders.items():
@@ -199,6 +221,8 @@ def main():
                 unpublish_quietly(link, r['id'])
         s['builders'] = new_builders(link, cfg['hosts'], s['meeting'])
         save(state_file, s)
+    elif mode == ['--boards']:  # after a board link was turned off or rotated: republish with the current links
+        s = json.loads(Path(state_file).read_text())
     elif not mode:
         # Create every page with placeholder content to learn its id and addresses, then populate.
         s = {'events': publish(link, 'events', 'shared'), 'meeting': publish(link, 'meeting'), 'setup': publish(link, 'setup'),
@@ -212,7 +236,8 @@ def main():
             owner_write(s['store'], key, record)
     else:
         sys.exit(__doc__)
-    populate(link, kit, s['store'], s['events'], s['meeting'], s['setup'], s['builders'], s['owner_key'])
+    s['boards'] = board_links(link, cfg.get('boards', BOARDS))
+    populate(link, kit, s['store'], s['events'], s['meeting'], s['setup'], s['builders'], s['owner_key'], s['boards'])
     save(state_file, s)
     print(f'Setup page (keep private): {s["setup"]["address"]}')
     for host, page in s['builders'].items():

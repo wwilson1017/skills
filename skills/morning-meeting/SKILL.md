@@ -5,7 +5,7 @@ description: Set up a daily Lean morning meeting on Simple Sites (GTD suite) - a
 
 # Morning meeting (slice 1)
 
-The meeting is a set of Simple Sites pages, no app. This version covers setup only: title, picture and YouTube slides, one Builder per host, and Next Up. Board slides, the today record's slides and chat building come later.
+The meeting is a set of Simple Sites pages, no app. This version covers setup: title, picture, YouTube and board slides, one Builder per host, and Next Up. The today record's slides and chat building come later.
 
 | Page | Data | Who gets the link | Holds |
 |---|---|---|---|
@@ -19,7 +19,7 @@ Kit files are in `kit/`. `tools/setup.py` creates the pages and fills them in.
 
 ## Setup
 
-1. **Account.** Check that Sites is on. Ask the person to turn on **Settings → Page addresses → Own address for each page** in Simple Sites (an AI can't). Folder sites and own addresses also need the server's content domain and file store.
+1. **Account.** Check that Sites and Projects are on. Ask the person to turn on **Settings → Page addresses → Own address for each page** in Simple Sites (an AI can't). Folder sites and own addresses also need the server's content domain and file store.
 2. **Import the old deck.** Unzip the PPTX and run deck's importer, then move the pictures out onto an assets folder site:
    ```sh
    python3 ../deck/tools/pptx2slides.py unzipped/ 1 12 import/slides.html
@@ -46,6 +46,15 @@ Kit files are in `kit/`. `tools/setup.py` creates the pages and fills them in.
 
    `state.json` holds the owner key and is written mode 600. Give the owner the Setup link and each host their Builder link. Never put the Setup link on another page.
 5. **Today record** (optional): write `{"kind": "today", …}` to the Store with `site_data_add`. Builders show its age.
+
+## Board slides (Safety, OFI, Henkaten)
+
+A slide `{"type": "board", "title": "Safety", "board": "safety"}` shows a Projects board live: its open cards with their owner, a **+ Add** form (title, optional owner) and a **Done** button per card. It talks to the board through a **board link** (`BOARD_LINK` / `board_link`, main agent link only), a public address that reaches that one board and nothing else. Anyone holding the deck can add and close cards; that is the room workflow.
+
+- `setup.py` gets or creates the Safety, OFI and Henkaten boards by name (a second meeting reuses them; `"boards"` in `meeting.json` renames them) and gets each board's link, minting one if it has none. The links go into Meeting and the Builders' Preview copy. They are in `state.json` as `boards`.
+- An owner is the card's first notes line, `Owner: <name>`; no other notes leave the board.
+- In Builder Preview the slide only reads: + Add and Done are disabled.
+- Turn a link off (or make a new one) from the board's ••• menu → **Share link**, or `BOARD_LINK` with `off` / `rotate`. Published decks then show "Link turned off". `setup.py … --boards` republishes Meeting and the Builders with the current links (minting one where a link is off); re-Finish today's deck to give it the new link.
 
 ## How it works
 

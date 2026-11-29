@@ -71,7 +71,7 @@
 
   const fieldsFor = (s, k) => {
     const f = document.createElement('fieldset'), leg = document.createElement('legend');
-    leg.textContent = `Slide ${k + 1}: ${({ text: 'Words', picture: 'Picture', video: 'YouTube video' })[s.type] || s.type}`;
+    leg.textContent = `Slide ${k + 1}: ${({ text: 'Words', picture: 'Picture', video: 'YouTube video', board: 'Board' })[s.type] || s.type}`;
     f.append(leg);
     const input = (name, value, multi, labelText) => {
       const l = document.createElement('label'), i = document.createElement(multi ? 'textarea' : 'input');
@@ -83,6 +83,7 @@
       const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'Done for you.';
       f.append(img, p);
     } else if (s.type === 'video') input('youtube', s.youtube, false, 'YouTube link');
+    else if (s.type === 'board') { const p = document.createElement('p'); p.className = 'muted'; p.textContent = `Done for you: the ${s.title || ''} board, live. Preview only shows it.`; f.append(p); }
     else if (s.nextup) { const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'Done for you: the title and who is next.'; f.append(p); }
     else { input('title', s.title, false, 'Title'); input('text', s.text, true, 'Words (one line each)'); }
     return f;

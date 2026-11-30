@@ -178,6 +178,57 @@ class MorningMeetingKit(unittest.TestCase):
         self.assertEqual(out['yt'], ['aqz-KE-bpKQ', 'aqz-KE-bpKQ', 'aqz-KE-bpKQ', None])
         self.assertEqual(out['tt'], ['7301234567890123456', None])
 
+    def test_catalog_fetch_failures_link_out(self):
+        # Any failure while fetching or reading the library means link out; none may stop setup part-way.
+        sys.path.insert(0, str(ROOT / 'skills' / 'morning-meeting' / 'tools'))
+        import http.client
+        import io
+        import setup
+
+        class Page(io.BytesIO):
+            def __enter__(self):
+                return self
+
+        def page(html):
+            return lambda *a, **k: Page(html.encode())
+
+        def raise_(exc):
+            def fail(*a, **k):
+                raise exc
+            return fail
+
+        bad_categories = '<script id="tr-catalog">{"categories": [[]], "videos": []}</script>'
+        failures = {
+            'IncompleteRead': raise_(http.client.IncompleteRead(b'partial')),
+            'BadStatusLine': raise_(http.client.BadStatusLine('')),
+            'IndexError': page(bad_categories),
+            'JSONDecodeError': page('<script id="tr-catalog">{"videos": [</script>'),
+            'ValueError': page('x' * 2_000),                         # over the byte cap (lowered below)
+        }
+        for name, opener in failures.items():
+            with self.subTest(name), mock.patch.object(setup, 'urlopen', opener), \
+                    mock.patch.object(setup, 'CATALOG_BYTES', 1_000), mock.patch('sys.stderr', new=io.StringIO()) as err:
+                self.assertIsNone(setup.fetch_catalog())
+                self.assertIn(name, err.getvalue())
+                self.assertIn('link out', err.getvalue())
+        # Too slow: the whole read is bounded, not just each socket call.
+        with mock.patch.object(setup, 'urlopen', page('x' * 10)), mock.patch.object(setup, 'CATALOG_SECONDS', -1), \
+                mock.patch('sys.stderr', new=io.StringIO()):
+            self.assertIsNone(setup.fetch_catalog())
+
+    def test_moving_the_store_keeps_ideas(self):
+        sys.path.insert(0, str(ROOT / 'skills' / 'morning-meeting' / 'tools'))
+        import setup
+        records = [{'kind': 'template', 'v': 1}, {'kind': 'ideas', 'v': 1}, {'kind': 'nextup', 'op': 'roster', 'hosts': ['A']},
+                   {'kind': 'today', 'v': 1}, {'kind': 'ideas', 'v': 2}, {'kind': 'template', 'v': 2}]
+        written = []
+        with mock.patch.object(setup, 'new_store', return_value=({'id': 9}, 'k')), \
+                mock.patch.object(setup, 'owner_write', lambda store, key, r: written.append(r)):
+            setup.move_store('L', records, drop_host='A')
+        self.assertEqual(written, [{'kind': 'template', 'v': 2}, {'kind': 'nextup', 'op': 'roster', 'hosts': ['A']},
+                                   {'kind': 'nextup', 'op': 'remove', 'host': 'A'}, {'kind': 'today', 'v': 1},
+                                   {'kind': 'ideas', 'v': 2}])
+
     def test_catalog_trim_and_fit(self):
         sys.path.insert(0, str(ROOT / 'skills' / 'morning-meeting' / 'tools'))
         import setup

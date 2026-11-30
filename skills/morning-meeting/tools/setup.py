@@ -33,6 +33,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
@@ -119,13 +120,14 @@ def owner_records(link, store_id):
 
 
 def move_store(link, records, drop_host=None):
-    """A fresh Store with these owner records (template and today: the latest; Next Up ops: all, in order)."""
-    latest = {k: [r for r in records if r.get('kind') == k][-1:] for k in ('template', 'today')}
+    """A fresh Store with these owner records (template, today and quote ideas: the latest; Next Up ops: all, in
+    order)."""
+    latest = {k: [r for r in records if r.get('kind') == k][-1:] for k in ('template', 'today', 'ideas')}
     ops = [r for r in records if r.get('kind') == 'nextup']
     if drop_host:
         ops.append({'kind': 'nextup', 'op': 'remove', 'host': drop_host})
     store, key = new_store(link)
-    for record in latest['template'] + ops + latest['today']:
+    for record in latest['template'] + ops + latest['today'] + latest['ideas']:
         owner_write(store, key, record)
     return store, key
 
@@ -158,14 +160,23 @@ def trim_catalog(html):
             'categories': [[c[0]] for c in cat['categories']], 'videos': videos}
 
 
+CATALOG_BYTES, CATALOG_SECONDS = 20_000_000, 90
+
+
 def fetch_catalog():
-    """His finder page, fetched at setup (he OK'd it); never stored in the repo. None when it can't be had."""
+    """His finder page, fetched at setup (he OK'd it); never stored in the repo. None when it can't be had: any
+    failure (network, a truncated or odd page) means the Builders link out, and setup carries on."""
     req = Request(FINDER, headers={'User-Agent': 'Mozilla/5.0 (compatible; morning-meeting-setup)',
                                    'Accept': 'text/html,application/xhtml+xml'})
     try:
-        with urlopen(req, timeout=60) as r:
-            return trim_catalog(r.read().decode('utf-8', errors='replace'))
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+        deadline, body = time.monotonic() + CATALOG_SECONDS, b''
+        with urlopen(req, timeout=30) as r:
+            while chunk := r.read(1_000_000):
+                body += chunk
+                if len(body) > CATALOG_BYTES or time.monotonic() > deadline:
+                    raise ValueError('the page is too big or too slow')
+        return trim_catalog(body.decode('utf-8', errors='replace'))
+    except Exception as exc:  # noqa: BLE001 - the library is optional; nothing may stop setup part-way
         print(f'note: no video library ({type(exc).__name__}); Builders link out to {FINDER}', file=sys.stderr)
         return None
 

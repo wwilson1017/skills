@@ -108,7 +108,7 @@
     for (const x of due) { out.push(x); out.push(...draft.own.filter(o => o.after === x.key).map(own)); }
     const orphans = draft.own.filter(o => !keys.has(o.after)).map(own);   // its slide isn't due today: before the last
     out.splice(Math.max(0, out.length - 1), 0, ...orphans);
-    steps = out; at = Math.min(at, steps.length - 1);
+    steps = out; at = Math.max(0, Math.min(at, steps.length - 1));
   }
   const val = (x, f, dflt) => { const v = (draft.values[x.key] || {})[f]; return v === undefined ? dflt : v; };
   const set = (x, f, v) => { (draft.values[x.key] = draft.values[x.key] || {})[f] = v; changed(); };
@@ -197,6 +197,9 @@
     return el('label', { textContent: label }, i);
   }
   function show() {
+    const none = !steps.length;
+    for (const b of ['back', 'fwd', 'addWords', 'addVideo']) $(b).disabled = none;
+    if (none) { $('step').hidden = true; $('status').textContent = 'No slides are due on this date.'; return; }
     const x = steps[at], s = x.s, by = x.own ? 'host' : filledBy(s), f = $('step');
     const done = (...why) => f.append(el('p', { className: 'muted' }, 'Done for you', ...why));
     f.hidden = false;
@@ -238,12 +241,13 @@
       title: x.own ? 'Your slide' : x.s.title || KIND[x.s.type] || '', className: !x.own && filledBy(x.s) !== 'host' ? 'done' : '',
       onclick: () => { at = k; show(); } })));
     $('status').textContent = `${steps.length} slides on ${date()}.`;
-    show(); changed();
+    show(); changed();   // show() replaces the status when nothing is due
   }
   $('back').onclick = () => { at--; show(); };
   $('fwd').onclick = () => { at++; show(); };
   // The host's own slide goes right after the current step.
   const addOwn = kind => {
+    if (!steps.length) return;
     const anchor = steps[at].own ? steps[at].s.after : steps[at].key;
     const o = { id: 'o' + Date.now(), after: anchor, kind, title: '' };
     draft.own.splice(draft.own.indexOf(steps[at].s) + 1 || draft.own.length, 0, o);
@@ -260,7 +264,7 @@
     $('size').textContent = `${Math.ceil(bytes / 1000)} of ${R.LIMIT / 1000} KB` + (over ? ' — too big: take a picture out before Finish' : '');
     $('size').title = bytes + ' bytes'; $('size').classList.toggle('bad', over);
     $('meter').firstChild.style.width = Math.min(100, bytes / R.LIMIT * 100) + '%';
-    $('finish').disabled = over || !R.isDate(date()) || why.length > 0;
+    $('finish').disabled = over || !R.isDate(date()) || why.length > 0 || !steps.length;
     $('problems').textContent = why.join(' · ');
     clearTimeout(saveTimer); saveTimer = setTimeout(() => {
       $('draft').textContent = lsSet('mm-draft:' + date(), JSON.stringify(draft)) ? 'Draft kept on this device.' : "This draft can't be kept on this device; finish before you close the page.";
@@ -301,7 +305,7 @@
       $('result').replaceChildren('Published: ', ext(j.url, j.url));
     } catch (e) {
       $('result').textContent = 'Not published: ' + e.message; $('result').className = 'bad';
-    } finally { $('finish').disabled = false; }
+    } finally { changed(); }   // the meter, not a blanket enable, decides whether Finish is on
   };
 
   (async () => {

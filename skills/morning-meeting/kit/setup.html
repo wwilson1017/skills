@@ -81,12 +81,12 @@
     return out;
   }
   const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
-  let template = null;
+  let template = null, editing = false;   // editing: the template box has unsaved changes; refresh leaves it alone
   async function refresh() {
     try {
       const [store, events] = await Promise.all([readAll(STORE, 'owner'), readAll(EVENTS, 'visitor')]);
       const s = NextUp.fold(store, events), t = store.filter(r => r.data && r.data.kind === 'template').pop();
-      if (t && document.activeElement !== $('template')) { const { kind, ...rest } = t.data; template = rest; $('template').value = JSON.stringify(rest, null, 1); }
+      if (t && !editing) { const { kind, ...rest } = t.data; template = rest; $('template').value = JSON.stringify(rest, null, 1); }
       $('hosts').value = s.hosts.join('\n');
       const btn = (text, op, disabled, ghost) => el('button', { type: 'button', textContent: text, disabled, className: 'small' + (ghost ? ' ghost' : ''), onclick: () => send(op) });
       $('order').replaceChildren(...s.hosts.map((h, k) => {
@@ -125,8 +125,10 @@
     let t;
     try { t = JSON.parse($('template').value); if (!t || !Array.isArray(t.slides)) throw new Error('it needs a "slides" list'); }
     catch (e) { $('msg').className = 'bad'; $('msg').textContent = 'Not saved: the template is not valid JSON (' + e.message + ').'; return; }
-    write({ ...t, kind: 'template' });
+    editing = false;   // the saved template is what refresh shows next
+    write({ ...t, kind: 'template' }).then(() => { if (/^Not saved/.test($('msg').textContent)) editing = true; });
   };
+  $('template').oninput = () => { editing = true; };
   refresh();
 })();
 </script>

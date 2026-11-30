@@ -55,17 +55,20 @@ PUBLISH_CASES = r'''
 const src = require('fs').readFileSync(process.argv[1], 'utf8');
 const code = src.slice(src.indexOf('  const blank = () =>'), src.indexOf("  (async () => {\n    try {\n      const [store"));
 const FINISH = 'https://x/finish';
+let during, reply = null, mine = 'mine', blocked = false;
 let deck = null, posts = [], day = '2026-12-01', steps = [], values = {};
 const nodes = { finish: {}, result: { kids: [], replaceChildren(...k) { this.kids = k; } } };
 const fetch = async (url, o) => {
-  posts.push(url.slice(FINISH.length));
+  posts.push(url.slice(FINISH.length)); during = nodes.finish.disabled;
+  if (reply === 'down') throw new Error('no network');
+  if (reply) return reply;
   if (url.endsWith('?new=1') && deck) return { ok: false, status: 409, json: async () => ({ ok: false, exists: true }) };
   deck = o.body;
   return { ok: true, status: 200, json: async () => ({ ok: true, url: 'https://deck' }) };
 };
 const el = (tag, props) => ({ tag, ...props });
 new Function('steps', 'filledBy', 'resolve', '$', 'body', 'date', 'fetch', 'el', 'ext', 'changed', 'FINISH', code)(
-  steps, s => s.filled_by, x => values[x.s.type + x.k] || {}, id => nodes[id], () => 'mine', () => day, fetch, el, u => u, () => {}, FINISH);
+  steps, s => s.filled_by, x => values[x.s.type + x.k] || {}, id => nodes[id], () => mine, () => day, fetch, el, u => u, () => { nodes.finish.disabled = blocked; }, FINISH);
 const tick = () => new Promise(r => setTimeout(r));
 const press = async f => { await f(); await tick(); };
 const said = () => nodes.result.kids.filter(k => typeof k === 'string').join('');
@@ -83,6 +86,22 @@ const button = () => nodes.result.kids.find(k => k.tag === 'button');
     { s: { type: 'text', filled_by: 'done' }, k: 3 }, { own: true, s: { type: 'text' }, k: 4 }, { s: { type: 'today', filled_by: 'host' }, k: 5 });
   values = { text2: { text: 'hi' } };
   await press(nodes.finish.onclick); out.blank = said();
+  // "Replace it" keeps Finish's checks, and is only for the deck that was asked about.
+  const open = button(); posts = [];
+  blocked = nodes.finish.disabled = true; await press(open.onclick); out.blocked = [deck, posts.length, said()];
+  blocked = nodes.finish.disabled = false; await press(nodes.finish.onclick); posts = [];
+  mine = 'edited'; values.text1 = { text: 'now filled' };
+  await press(button().onclick); out.edited = [deck, [...posts], said()];
+  await press(button().onclick); out.editedYes = [deck, posts.at(-1), during, nodes.finish.disabled];
+  deck = null; await press(nodes.finish.onclick); out.during = [during, nodes.finish.disabled];
+  const kept = deck;
+  for (const [k, r] of Object.entries({ error: { ok: false, status: 429, json: async () => ({ ok: false, error: 'Too soon.' }) },
+    notOk: { ok: true, status: 200, json: async () => ({ ok: false, error: 'No.' }) },
+    badStatus: { ok: false, status: 502, json: async () => ({ ok: true, url: 'x' }) },
+    notJson: { ok: false, status: 500, json: async () => { throw new Error('html'); } }, down: 'down' })) {
+    reply = r; nodes.finish.disabled = false; await press(nodes.finish.onclick);
+    out[k] = [nodes.result.textContent, nodes.finish.disabled, deck === kept];
+  }
   console.log(JSON.stringify(out));
 })();
 '''
@@ -186,11 +205,22 @@ class MorningMeetingKit(unittest.TestCase):
         run = subprocess.run(['node', '-e', PUBLISH_CASES, str(KIT / 'builder.html')], capture_output=True, text=True, check=True)
         out = json.loads(run.stdout)
         self.assertEqual(out['first'], ['mine', 'Published: https://deck'])
-        self.assertEqual(out['again'], ['another host', 'Replace the deck for 2026-12-01? ', 'Replace it', ['?new=1']])
+        self.assertEqual(out['again'], [
+            'another host', 'There is already a deck for 2026-12-01. Publishing replaces all of it. Not published yet. ', 'Replace it', ['?new=1']])
         self.assertEqual(out['replaced'], ['mine', ''])
         self.assertEqual(out['third'], ['someone else', '?new=1'])
         self.assertEqual(out['otherDay'], 'someone else')
         self.assertIn('replaces all of it, and 2 of your slides here are empty. Not published yet.', out['blank'])
+        self.assertEqual(out['blocked'], ['someone else', 0, ''])
+        self.assertEqual(out['edited'][:2], ['someone else', ['?new=1']])
+        self.assertIn('1 of your slides here is empty', out['edited'][2])
+        self.assertEqual(out['editedYes'], ['edited', '', True, False])
+        self.assertEqual(out['during'], [True, False])
+        self.assertEqual(out['error'], ['Not published: Too soon.', False, True])
+        self.assertEqual(out['notOk'], ['Not published: No.', False, True])
+        self.assertEqual(out['badStatus'], ['Not published: The server answered 502', False, True])
+        self.assertEqual(out['notJson'], ['Not published: The server answered 500', False, True])
+        self.assertEqual(out['down'], ['Not published: no network', False, True])
 
     @unittest.skipUnless(shutil.which('node'), 'node not installed')
     def test_a_youtube_live_link_plays(self):

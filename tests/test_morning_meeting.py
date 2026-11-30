@@ -53,12 +53,27 @@ console.log(JSON.stringify(out));
 # Finish: the Builder's own publish() and blank(), cut from kit/builder.html, against a stub server that holds one deck.
 PUBLISH_CASES = r'''
 const src = require('fs').readFileSync(process.argv[1], 'utf8');
-const code = src.slice(src.indexOf('  const blank = () =>'), src.indexOf("  (async () => {\n    try {\n      const [store"));
-const FINISH = 'https://x/finish';
+const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b); if (i < 0 || j < i) throw new Error('moved: ' + a); return src.slice(i, j); };
+const code = 'let state = { next: [] }; hook.next = () => state.next;' + cut('  async function readAll(', '  // ---- what each step is')
+  + cut('  const blank = () =>', "  (async () => {\n    try {\n      const store = await read(STORE)");
+const FINISH = 'https://x/finish', STORE = 'https://x/store-old/data', NEW = 'https://x/store-new/data', EVENTS = 'https://x/events/data', PAGE = 'https://me/';
+// What this page's source, the Store and Events answer. `live` is the Store's address now; `onRead` runs during a Finish's re-read.
+let live = STORE, page = STORE, roster = [], gone = [], onRead = null, reads = [], hook = {};
+const answer = (status, text) => ({ ok: status < 400, status, text: async () => text, json: async () => JSON.parse(text) });
+const served = url => {
+  reads.push(url.split('?')[0]);
+  if (onRead) { const f = onRead; onRead = null; f(); }
+  if (gone.includes(url.split('?')[0])) throw new Error('no network');
+  if (url === PAGE) return page ? answer(200, `<script>const STORE = "${page}", EVENTS = 1;</script>`) : answer(404, 'const STORE = "wrong"');
+  if (url.startsWith(EVENTS)) return answer(200, JSON.stringify({ records: [], more: false }));
+  if (!url.startsWith(live + '?')) return answer(404, JSON.stringify({ error: 'Page data not found' }));
+  return answer(200, JSON.stringify({ records: roster.map((data, k) => ({ id: k + 1, by: 'owner', data })), more: false }));
+};
 let during, reply = null, mine = 'mine', blocked = false;
 let deck = null, posts = [], day = '2026-12-01', steps = [], values = {};
-const nodes = { finish: {}, result: { kids: [], replaceChildren(...k) { this.kids = k; } } };
+const nodes = { nextup: { replaceChildren() {} }, finish: {}, result: { kids: [], replaceChildren(...k) { this.kids = k; } } };
 const fetch = async (url, o) => {
+  if (!url.startsWith(FINISH)) return served(url);
   posts.push(url.slice(FINISH.length)); during = nodes.finish.disabled;
   if (reply === 'down') throw new Error('no network');
   if (reply) return reply;
@@ -67,8 +82,9 @@ const fetch = async (url, o) => {
   return { ok: true, status: 200, json: async () => ({ ok: true, url: 'https://deck' }) };
 };
 const el = (tag, props) => ({ tag, ...props });
-new Function('steps', 'filledBy', 'resolve', '$', 'body', 'date', 'fetch', 'el', 'ext', 'changed', 'FINISH', code)(
-  steps, s => s.filled_by, x => values[x.s.type + x.k] || {}, id => nodes[id], () => mine, () => day, fetch, el, u => u, () => { nodes.finish.disabled = blocked; }, FINISH);
+new Function('steps', 'filledBy', 'resolve', '$', 'body', 'date', 'fetch', 'el', 'ext', 'changed', 'FINISH', 'STORE', 'EVENTS', 'location', 'NextUp', 'hook', code)(
+  steps, s => s.filled_by, x => values[x.s.type + x.k] || {}, id => nodes[id], () => mine + (hook.next().length ? ' next ' + hook.next() : ''), () => day, fetch, el, u => u, () => { nodes.finish.disabled = blocked; },
+  FINISH, STORE, EVENTS, { href: PAGE }, require(process.argv[2]), hook);
 const tick = () => new Promise(r => setTimeout(r));
 const press = async f => { await f(); await tick(); };
 const said = () => nodes.result.kids.filter(k => typeof k === 'string').join('');
@@ -102,6 +118,30 @@ const button = () => nodes.result.kids.find(k => k.tag === 'button');
     reply = r; nodes.finish.disabled = false; await press(nodes.finish.onclick);
     out[k] = [nodes.result.textContent, nodes.finish.disabled, deck === kept];
   }
+  // Finish re-reads Next Up just before it builds the deck: a host removed in an open tab is never named in it.
+  reply = null; blocked = nodes.finish.disabled = false; mine = 'mine'; deck = null; page = STORE;
+  const op = (...h) => ({ kind: 'nextup', op: 'roster', hosts: h, from: '2026-01-01' });
+  const go = async () => { nodes.result.textContent = ''; nodes.result.kids = []; posts = []; reads = []; nodes.finish.disabled = false; await press(nodes.finish.onclick); };
+  roster = [op('Sam', 'Jordan')]; await go(); out.before = deck;
+  deck = null; roster = [op('Sam', 'Jordan'), { kind: 'nextup', op: 'remove', host: 'Jordan' }]; live = page = NEW;   // a revoke: the Store moved
+  await go(); out.moved = [deck, reads];
+  // A read that fails publishes nothing, whichever it is, and Finish is back on.
+  deck = null; out.failed = [];
+  for (const [g, pg] of [[[EVENTS], NEW], [[NEW], NEW], [[PAGE], STORE], [[], null]]) {
+    gone = g; page = pg; await go(); out.failed.push([deck, posts.length, nodes.result.textContent, nodes.finish.disabled]);
+  }
+  // This page unreadable while the Store stayed: its own address still works.
+  live = STORE; gone = [PAGE]; await go(); out.stayed = deck;
+  // Edited, moved to another date, or no longer finishable while it read: the draft as it is now, or nothing.
+  gone = []; page = STORE; deck = null; onRead = () => { mine = 'typed'; }; await go(); out.typed = deck;
+  deck = null; onRead = () => { day = '2026-12-03'; }; await go(); out.moveDay = [deck, posts.length, said(), nodes.finish.disabled];
+  day = '2026-12-01'; onRead = () => { blocked = true; }; await go(); out.tooBig = [deck, posts.length];
+  blocked = false;
+  // "Replace it" is for what was asked about: an edit during its own read, or a new Next Up, asks again.
+  deck = 'other'; await go(); posts = []; onRead = () => { mine = 'typed more'; }; await press(button().onclick); out.editedInRead = [deck, [...posts], !!button()];
+  posts = []; roster = [op('Ana')]; await press(button().onclick); out.nextChanged = [deck, [...posts]];
+  posts = []; await press(button().onclick); out.agreed = [deck, [...posts]];
+  deck = 'other'; await go(); gone = [EVENTS]; posts = []; await press(button().onclick); out.replaceFailed = [deck, posts.length, nodes.result.textContent];
   console.log(JSON.stringify(out));
 })();
 '''
@@ -202,7 +242,7 @@ class MorningMeetingKit(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('node'), 'node not installed')
     def test_finish_asks_before_replacing_every_time(self):
-        run = subprocess.run(['node', '-e', PUBLISH_CASES, str(KIT / 'builder.html')], capture_output=True, text=True, check=True)
+        run = subprocess.run(['node', '-e', PUBLISH_CASES, str(KIT / 'builder.html'), str(KIT / 'nextup.js')], capture_output=True, text=True, check=True)
         out = json.loads(run.stdout)
         self.assertEqual(out['first'], ['mine', 'Published: https://deck'])
         self.assertEqual(out['again'], [
@@ -221,6 +261,18 @@ class MorningMeetingKit(unittest.TestCase):
         self.assertEqual(out['badStatus'], ['Not published: The server answered 502', False, True])
         self.assertEqual(out['notJson'], ['Not published: The server answered 500', False, True])
         self.assertEqual(out['down'], ['Not published: no network', False, True])
+        self.assertEqual(out['before'], 'mine next Sam,Jordan')
+        self.assertEqual(out['moved'], ['mine next Sam', ['https://me/', 'https://x/store-new/data', 'https://x/events/data']])
+        for failed, why in zip(out['failed'], ['no network', 'no network', 'Page data not found', 'Page data not found'], strict=True):
+            self.assertEqual(failed, [None, 0, 'Not published: ' + why, False])
+        self.assertEqual(out['stayed'], 'mine next Sam')
+        self.assertEqual(out['typed'], 'typed next Sam')
+        self.assertEqual(out['moveDay'], [None, 0, '', False])
+        self.assertEqual(out['tooBig'], [None, 0])
+        self.assertEqual(out['editedInRead'], ['other', ['?new=1'], True])
+        self.assertEqual(out['nextChanged'], ['other', ['?new=1']])
+        self.assertEqual(out['agreed'], ['typed more next Ana', ['']])
+        self.assertEqual(out['replaceFailed'], ['other', 0, 'Not published: no network'])
 
     @unittest.skipUnless(shutil.which('node'), 'node not installed')
     def test_a_youtube_live_link_plays(self):

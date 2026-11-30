@@ -80,8 +80,8 @@
   let draft = { values: {}, own: [] }, steps = [], at = 0;
 
   // Page forward with since-id in batches of 20, keeping only records whose server-set `by` is the one asked for.
-  // Finish reads on from the last record this tab has at that address, and reads that one again: ids are never
-  // reused, so if it isn't the first one back the records were cleared or restored, and all of them are read.
+  // Finish reads on from the last record this tab has at that address, and reads that one again:
+  // if it isn't the first one back, the same, the records were cleared or restored, and all of them are read.
   const seen = new Map();
   const tooMany = (r, j) => r.status === 429 && (!j.error || j.error === 'rate limit');
   const wait = () => 'too many reads from this network in the last minute. Wait a minute, then ' + (template ? 'press Finish again' : 'reload this page');

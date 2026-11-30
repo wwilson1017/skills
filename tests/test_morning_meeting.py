@@ -186,11 +186,12 @@ const add = (p, n) => { for (; n > 0; n--) { const v = p === '/events'; pages[p]
   for (const had of [0, 1, 19, 20, 21, 40]) for (const more of [0, 1, 18, 19, 20, 21, 41]) {
     reset(had, had); const t = tab(); await same(t, 'load'); add(at, more); add('/events', more); await same(t, `boundary ${had}+${more}`);
     add(at, 1); await same(t, 'a record between two Finishes'); }
-  for (const kind of ['clear', 'clear and add', 'move', 'copy', 'restore', 'copy then add', 'move then clear']) for (const k of [1, 20, 45]) {
+  for (const kind of ['clear', 'clear and add', 'move', 'copy', 'restore', 'copy then add', 'move then clear', 'rewind']) for (const k of [1, 20, 45]) {
     reset(k, k); const t = tab(); await same(t, 'load'); snap = JSON.stringify(pages[at]); add(at, 3); await same(t, 'add');
     if (kind.startsWith('clear')) { pages[at] = []; pages['/events'] = []; }
     if (kind.startsWith('move')) move(false);
     if (kind.startsWith('copy')) move(true);
+    if (kind === 'rewind') { pages[at] = JSON.parse(snap); nextId -= 3; add(at, 3); pages[at].slice(-3).forEach((r, i) => { r.at = 'later' + i; r.data = { kind: 'nextup', op: 'roster', hosts: ['Z'] }; }); }   // the whole database put back: ids used again
     if (kind === 'restore') pages[at] = JSON.parse(snap);
     if (kind.endsWith('then clear')) pages[at] = [];
     if (kind.endsWith('add')) { add(at, k); add('/events', k); }
@@ -309,7 +310,7 @@ class MorningMeetingKit(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('node'), 'node not installed')
     def test_finish_asks_before_replacing_every_time(self):
-        run = subprocess.run(['node', '-e', PUBLISH_CASES, str(KIT / 'builder.html'), str(KIT / 'nextup.js')], capture_output=True, text=True, check=True)
+        run = subprocess.run(['node', '-e', PUBLISH_CASES, str(KIT / 'builder.html'), str(KIT / 'nextup.js')], capture_output=True, text=True, check=True, timeout=60)
         out = json.loads(run.stdout)
         self.assertEqual(out['first'], ['mine', 'Published: https://deck'])
         self.assertEqual(out['again'], [
@@ -347,7 +348,7 @@ class MorningMeetingKit(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('node'), 'node not installed')
     def test_reading_on_gives_the_same_next_up_as_reading_everything(self):
-        run = subprocess.run(['node', '-e', READ_CASES, str(KIT / 'builder.html'), str(KIT / 'nextup.js')], capture_output=True, text=True, check=True)
+        run = subprocess.run(['node', '-e', READ_CASES, str(KIT / 'builder.html'), str(KIT / 'nextup.js')], capture_output=True, text=True, check=True, timeout=60)
         out = json.loads(run.stdout)
         self.assertEqual(out['wrong'], [])
         self.assertGreater(out['steps'], 500)

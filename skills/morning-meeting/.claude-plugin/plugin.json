@@ -1,0 +1,19 @@
+{
+  "name": "morning-meeting",
+  "version": "1.0.0",
+  "description": "Set up a daily Lean morning meeting on Simple Sites: rotating hosts build each day's deck from a template in a Builder page, with live boards and Next Up.",
+  "license": "MIT",
+  "keywords": [
+    "lean",
+    "meetings",
+    "slides",
+    "simple-sites"
+  ],
+  "skills": [
+    "./"
+  ],
+  "author": {
+    "name": "wwilson1017",
+    "url": "https://github.com/wwilson1017"
+  }
+}

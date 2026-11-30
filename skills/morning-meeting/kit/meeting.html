@@ -52,6 +52,23 @@
   .card { background:#fff; color:#111; border-radius:6px; padding:36px; align-self:center; max-width:100%; max-height:100% }     /* charts live on a white card */
   .callout { font-size:150px; line-height:1 }
 
+  /* slides that lay themselves out (render.js): long words become a list, words beside pictures, a quote, TikTok */
+  ul.lines { margin:28px 0 0; padding-left:1.1em; max-width:1300px } ul.lines li { font-size:44px; line-height:1.25; margin:10px 0 }
+  section.list { justify-content:flex-start }
+  section.dense p, section.dense li { font-size:32px } section.dense h2 { font-size:56px }
+  .split > div { min-width:0 } .split .collage.pics { position:relative; height:720px }
+  section.quote blockquote { font-size:60px } section.quote ul.lines li { font-size:34px; color:var(--muted) }
+  section.tiktok { background:#000; align-items:center } section.photo.tiktok > iframe { width:506px; height:900px }
+
+  /* board slides (render.js): a live list of a board's open cards, with + Add and Done */
+  section.board { justify-content:flex-start }
+  .board ul { list-style:none; padding:0; margin:28px 0 0; width:100%; max-height:540px; overflow:auto }
+  .board li { font-size:42px; display:flex; gap:18px; align-items:center; padding:10px 0; border-bottom:2px solid var(--muted) }
+  .board li button { margin-left:auto }
+  .board form { display:flex; gap:16px; margin-top:24px; width:100% } .board form[hidden] { display:none } .board form input:first-child { flex:2 } .board form input { flex:1 }
+  .board input, .board button { font:inherit; font-size:30px; padding:10px 16px; border-radius:8px; border:2px solid var(--muted); background:var(--bg); color:var(--ink) }
+  .board button { cursor:pointer; white-space:nowrap } .board button:disabled, .board input:disabled { opacity:.45; cursor:not-allowed }
+
   /* slides rebuilt from an original Google Slides deck by tools/pptx2slides.py: every element sits at its original position */
   section.abs { padding:0 } .abs .el { position:absolute; margin:0 } .abs .out { transition:opacity .2s } section:has(.step.shown) .out { opacity:0 }
 
@@ -74,6 +91,7 @@
 <!-- Fill-in templates: a filler puts the record's JSON here, and window.deckRender(record), defined in a script above
      this comment, builds the slides from it before the first deckInit(). Left empty, this is an ordinary static deck. -->
 <script type="application/json" id="record"></script>
+<script>window.DECK_BOARDS = "__BOARDS__";  // board key -> board link, fixed at setup</script>
 <script>/*RENDER_JS*/</script>
 <script>
 (() => {
@@ -177,7 +195,13 @@
 (() => {
   const EVENTS = "__EVENTS_URL__";
   if (window.DECK_PREVIEW) {                 // Builder's Preview: re-render on each record it sends; no writes, ever
-    addEventListener('message', e => { if (e.source === parent && e.data && Array.isArray(e.data.slides)) { deckRender(e.data); deckInit(); } });
+    // {record, at}: render the record, then step to slide `at` (the Builder's current step).
+    addEventListener('message', e => {
+      const m = e.source === parent && e.data;
+      if (!m || !m.record || !Array.isArray(m.record.slides)) return;
+      deckRender(m.record); deckInit();
+      for (let k = 0; k < (m.at | 0); k++) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
     return;
   }
   let rec; try { rec = JSON.parse(document.getElementById('record').textContent); } catch { return; }

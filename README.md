@@ -1,6 +1,6 @@
 # Skills
 
-Skills for Claude Code and other agents that read `SKILL.md` folders. Eight skills: page-based interviews, browser slide decks, recaps, handoffs, competing plans, two-stage code review, unlisted share pages, and small-business site redos.
+Skills for Claude Code and other agents that read `SKILL.md` folders. Nine skills: page-based interviews, browser slide decks, Lean morning meetings, recaps, handoffs, competing plans, two-stage code review, unlisted share pages, and small-business site redos.
 
 ## grill-me-page
 
@@ -71,6 +71,19 @@ If SITE_SYNC refuses the size, run `python3 skills/deck/tools/shrink.py my-deck`
 ### Requirements
 
 Python 3.9+ for the helpers; no Python packages are needed. ffmpeg (including ffprobe) is needed only for the shrink helper. Node is needed only for the timeline tool, which also needs the Playwright npm package and its Chromium browser (setup in `skills/deck/iterate.md`). `playwright-cli` is optional for visual checks. The deck itself needs only a browser; local media works offline, while external embeds need a connection.
+
+## morning-meeting
+
+A daily Lean morning meeting (the 2 Second Lean / FastCap kind) without rebuilding a deck by hand every day. Your old deck becomes a template whose slides each say when they appear (every day, some weekdays, the first meeting of the month) and who fills them in (the host, done for you, a rotating list, a fixed video, a live board). Each host gets a Builder page: one step per slide due that day, their own slides and photos, a quote picked from AI ideas with sources, a learning video from Thomas Riner's Lean video library, and Finish publishes that day's deck. Safety, OFI and Henkaten slides are live Projects boards, and Next Up tracks whose turn it is. It needs a GTD suite account with Simple Sites; the setup runs in chat.
+
+### Install
+
+```text
+/plugin marketplace add wwilson1017/skills
+/plugin install morning-meeting@wwilson1017-skills
+```
+
+Then ask for a morning meeting. The skill, its kit and `tools/setup.py` live in `skills/morning-meeting/`; it uses `deck`'s importer for an old PPTX.
 
 ## recap
 

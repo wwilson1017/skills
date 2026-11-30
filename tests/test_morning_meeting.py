@@ -58,10 +58,10 @@ const code = 'let state = { next: [] }; hook.next = () => state.next;' + cut('  
   + cut('  const blank = () =>', "  (async () => {\n    try {\n      const store = await read(STORE)");
 const FINISH = 'https://x/finish', STORE = 'https://x/store-old/data', NEW = 'https://x/store-new/data', EVENTS = 'https://x/events/data', PAGE = 'https://me/';
 // What this page's source, the Store and Events answer. `live` is the Store's address now; `onRead` runs during a Finish's re-read.
-let live = STORE, page = STORE, roster = [], gone = [], onRead = null, reads = [], hook = {};
+let live = STORE, page = STORE, roster = [], gone = [], onRead = null, reads = [], hook = {}, inRead;
 const answer = (status, text) => ({ ok: status < 400, status, text: async () => text, json: async () => JSON.parse(text) });
 const served = url => {
-  reads.push(url.split('?')[0]);
+  reads.push(url.split('?')[0]); inRead = nodes.finish.disabled;
   if (onRead) { const f = onRead; onRead = null; f(); }
   if (gone.includes(url.split('?')[0])) throw new Error('no network');
   if (url === PAGE) return page ? answer(200, `<script>const STORE = "${page}", EVENTS = 1;</script>`) : answer(404, 'const STORE = "wrong"');
@@ -71,7 +71,7 @@ const served = url => {
 };
 let during, reply = null, mine = 'mine', blocked = false;
 let deck = null, posts = [], day = '2026-12-01', steps = [], values = {};
-const nodes = { nextup: { replaceChildren() {} }, finish: {}, result: { kids: [], replaceChildren(...k) { this.kids = k; } } };
+const nodes = { nextup: { replaceChildren() {} }, finish: {}, result: { kids: [], replaceChildren(...k) { this.kids = k; this.textContent = ''; } } };
 const fetch = async (url, o) => {
   if (!url.startsWith(FINISH)) return served(url);
   posts.push(url.slice(FINISH.length)); during = nodes.finish.disabled;
@@ -122,7 +122,7 @@ const button = () => nodes.result.kids.find(k => k.tag === 'button');
   reply = null; blocked = nodes.finish.disabled = false; mine = 'mine'; deck = null; page = STORE;
   const op = (...h) => ({ kind: 'nextup', op: 'roster', hosts: h, from: '2026-01-01' });
   const go = async () => { nodes.result.textContent = ''; nodes.result.kids = []; posts = []; reads = []; nodes.finish.disabled = false; await press(nodes.finish.onclick); };
-  roster = [op('Sam', 'Jordan')]; await go(); out.before = deck;
+  roster = [op('Sam', 'Jordan')]; await go(); out.before = [deck, inRead];
   deck = null; roster = [op('Sam', 'Jordan'), { kind: 'nextup', op: 'remove', host: 'Jordan' }]; live = page = NEW;   // a revoke: the Store moved
   await go(); out.moved = [deck, reads];
   // A read that fails publishes nothing, whichever it is, and Finish is back on.
@@ -134,7 +134,7 @@ const button = () => nodes.result.kids.find(k => k.tag === 'button');
   live = STORE; gone = [PAGE]; await go(); out.stayed = deck;
   // Edited, moved to another date, or no longer finishable while it read: the draft as it is now, or nothing.
   gone = []; page = STORE; deck = null; onRead = () => { mine = 'typed'; }; await go(); out.typed = deck;
-  deck = null; onRead = () => { day = '2026-12-03'; }; await go(); out.moveDay = [deck, posts.length, said(), nodes.finish.disabled];
+  deck = null; onRead = () => { day = '2026-12-03'; }; await go(); out.moveDay = [deck, posts.length, nodes.result.textContent, nodes.finish.disabled];
   day = '2026-12-01'; onRead = () => { blocked = true; }; await go(); out.tooBig = [deck, posts.length];
   blocked = false;
   // "Replace it" is for what was asked about: an edit during its own read, or a new Next Up, asks again.
@@ -261,7 +261,7 @@ class MorningMeetingKit(unittest.TestCase):
         self.assertEqual(out['badStatus'], ['Not published: The server answered 502', False, True])
         self.assertEqual(out['notJson'], ['Not published: The server answered 500', False, True])
         self.assertEqual(out['down'], ['Not published: no network', False, True])
-        self.assertEqual(out['before'], 'mine next Sam,Jordan')
+        self.assertEqual(out['before'], ['mine next Sam,Jordan', True])
         self.assertEqual(out['moved'], ['mine next Sam', ['https://me/', 'https://x/store-new/data', 'https://x/events/data']])
         for failed, why in zip(out['failed'], ['no network', 'no network', 'Page data not found', 'Page data not found'], strict=True):
             self.assertEqual(failed, [None, 0, 'Not published: ' + why, False])

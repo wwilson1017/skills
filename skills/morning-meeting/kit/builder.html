@@ -122,8 +122,8 @@
     if (s.nextup) { const up = NextUp.after(state, HOST).slice(0, 3); return { type: 'text', title: s.title || '', text: up.length ? 'Next up: ' + up.join(', ') : '' }; }
     if (by === 'rotating') return { type: 'text', title: s.title || '', text: R.rotation(s, date(), schedule(), template.from) };
     if (s.type === 'today') {
-      const items = today && today.data.sections && today.data.sections[s.section];
-      return { type: 'text', title: s.title || '', text: Array.isArray(items) && items.length ? items.join('\n') : s.empty || 'Nothing today.' };
+      const t = todayFor(), items = t && t.data.sections && t.data.sections[s.section];
+      return { type: 'text', title: s.title || '', text: !t ? '' : Array.isArray(items) && items.length ? items.join('\n') : s.empty || 'Nothing today.' };
     }
     if (by !== 'host') { const { when, filled_by, items, ...out } = s; return out; }
     if (s.type === 'video') return { type: 'video', title: s.title, advance: s.advance, ...video(val(x, 'link', s.youtube || s.tiktok || '')) };
@@ -214,7 +214,7 @@
         onclick: () => { draft.own = draft.own.filter(y => y !== o); plan(); render(); } })));
     } else if (s.nextup) done(': the title and who is next.');
     else if (by === 'rotating') done(`: from the rotating list, today "${R.rotation(s, date(), schedule(), template.from)}".`);
-    else if (s.type === 'today') done(today ? ": from today's GTD record." : ', once the GTD record is written. None yet.');
+    else if (s.type === 'today') done(todayFor() ? ": from today's GTD record." : `, once a GTD record for ${date()} is written. ${todayLabel()}`);
     else if (by !== 'host') done(s.type === 'board' ? `: the ${s.title || ''} board, live. Preview only shows it.` : '.');
     else if (s.type === 'video') {
       const box = input(x, 'link', s.youtube || s.tiktok || '', 'YouTube or TikTok link');
@@ -271,12 +271,23 @@
     }, 400);
     clearTimeout(previewTimer); previewTimer = setTimeout(preview, 300);
   }
+  // The today record counts only for the date it was built for: a stale one (or one with no date, from before dates
+  // were required) is shown as stale and never put on a slide, so yesterday's GTD data is never published as today's.
+  const todayFor = () => today && today.data.date === date() ? today : null;
+  function todayLabel() {
+    if (!today) return 'No GTD record yet.';
+    const hours = Math.round((Date.now() - Date.parse(today.at)) / 36e5), age = hours < 1 ? 'under an hour' : hours < 48 ? hours + ' hours' : Math.round(hours / 24) + ' days';
+    return todayFor() ? `Today's GTD record: ${age} old.`
+      : today.data.date ? `Today's data is for ${today.data.date}, not this date (${age} old): its slides stay empty.`
+      : `Today's data has no date (${age} old): its slides stay empty.`;
+  }
   function load() {
+    $('today').textContent = todayLabel();
     try { const v = JSON.parse(lsGet('mm-draft:' + date()) || 'null'); draft = v && v.values && Array.isArray(v.own) ? v : { values: {}, own: [] }; }
     catch { draft = { values: {}, own: [] }; }
     at = 0; plan(); render();
   }
-  $('date').oninput = () => R.isDate(date()) && template && load();
+  $('date').oninput = () => { if (template) R.isDate(date()) ? load() : changed(); };
 
   // Preview: the published deck in a sandboxed frame, with no Events URL and DECK_PREVIEW set, so it makes no writes
   // and shows videos as a thumbnail and a link. The frame loads once; each change re-renders it at the current step.
@@ -318,10 +329,6 @@
       template = t.data;
       state = NextUp.fold(store, events);
       $('nextup').replaceChildren(...state.next.map(h => el('li', { textContent: h })));
-      if (today) {
-        const hours = Math.round((Date.now() - Date.parse(today.at)) / 36e5), age = hours < 1 ? 'under an hour' : hours < 48 ? hours + ' hours' : Math.round(hours / 24) + ' days';
-        $('today').textContent = `Today's GTD record${today.data.date ? ' (for ' + today.data.date + ')' : ''}: ${age} old.`;
-      } else $('today').textContent = 'No GTD record for today yet.';
       load();
     } catch (e) { $('status').textContent = 'Could not load: ' + e.message; $('status').className = 'bad'; }
   })();

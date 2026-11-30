@@ -69,10 +69,15 @@ window.deckRender = record => {
       if (!r.ok) throw new Error(j.error || 'The board answered ' + r.status);
       return j;
     };
+    // Overlapping Add/Done clicks each reload; only the latest load started may draw, so a stale read never wins.
+    let loads = 0, revoked = false;
     const load = async () => {
+      const mine = ++loads;
       try {
         if (!/^https?:\/\//.test(url || '')) throw new Error('Link turned off');
         const b = await call('');
+        if (mine !== loads) return false;
+        revoked = false;
         const done = new Set(b.columns.filter(c => c.done).map(c => c.id));
         const open = b.cards.filter(c => !done.has(c.column_id));
         list.replaceChildren(...open.map(c => {
@@ -85,14 +90,19 @@ window.deckRender = record => {
         }));
         status.textContent = open.length ? '' : 'Nothing open.';
         form.hidden = false;
-      } catch (e) { list.replaceChildren(); status.textContent = e.message; form.hidden = e.message === 'Link turned off'; }
+      } catch (e) {
+        if (mine !== loads) return false;
+        revoked = e.message === 'Link turned off';
+        list.replaceChildren(); status.textContent = e.message; form.hidden = revoked;
+      }
+      return true;
     };
-    // A write, then a fresh read; a refusal stays on screen after the read.
+    // A write, then a fresh read; a refusal stays on screen after the read, unless the read found the link turned
+    // off (that says more than the write's error) or a newer read has drawn since.
     const act = async write => {
       let error = '';
       try { await write(); } catch (e) { error = e.message; }
-      await load();
-      if (error) status.textContent = error;
+      if ((await load()) && error && !revoked) status.textContent = error;
     };
     form.onsubmit = e => {
       e.preventDefault();

@@ -92,7 +92,7 @@ One Store owner record that hosts build slides from. Hosts see it; deck holders 
  "waiting": ["Lid quote from the supplier (since Nov 24)"], "wins": ["3S of dry storage done"], "checkins": ["…"]}}
 ```
 
-Each item is one short line; leave out anything private the room shouldn't see, and ask the owner which projects or areas count when the list is long. Write it with `python3 tools/setup.py <agent-link-file> meeting.json state.json --today today.json`, or over MCP with `site_data_add` on the Store page. The Builder shows how old the latest one is. On Claude Code, offer `/schedule` for a daily refresh on meeting days, shortly before the meeting.
+Each item is one short line; leave out anything private the room shouldn't see, and ask the owner which projects or areas count when the list is long. Write it with `python3 tools/setup.py <agent-link-file> meeting.json state.json --today today.json`, or over MCP with `site_data_add` on the Store page. The Builder shows how old the latest one is, and uses it only when its `date` is the meeting date: a record for another date, or one with no `date`, is shown as stale and its slides stay empty, so old GTD data is never published. Always set `date`. On Claude Code, offer `/schedule` for a daily refresh on meeting days, shortly before the meeting.
 
 ## Quote ideas
 

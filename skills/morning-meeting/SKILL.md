@@ -110,7 +110,7 @@ When asked (or on the same schedule), suggest 3–5 quotes and 2–3 discussion 
 
 Thomas Riner keeps a finder of about 11,000 Lean videos at https://thomasriner.com/lean-farming-innovation/, and he OK'd fetching it. Its page carries the library as JSON (`<script type="application/json" id="tr-catalog">`). Each setup run fetches it, keeps only YouTube videos as `[id, title, [categories]]`, and embeds that (about 0.9 MB) in each Builder when Builder plus library fits the account's page limit (`page_bytes` from HELP) and a 4 MiB MCP request. Every result in the picker credits him and links to his finder. When the fetch fails or it doesn't fit, the video step links out to his finder instead. The library is never stored in this repo or in `state.json`.
 
-Without `setup.py` (an AI with only MCP), fetch his page with a browser-like `Accept: text/html`, trim it the same way (`trim_catalog` in `tools/setup.py`), and put it in the Builder's `__CATALOG_JSON__` slot, or `null` for the link out.
+A meeting made by `meeting_setup` has no embedded library: its Builders link out to his finder.
 
 ## Board slides (Safety, OFI, Henkaten)
 
@@ -184,7 +184,7 @@ host who isn't on the roster: Next as it is.
 
 ## How it works
 
-- **Builder:** one step per due slide. Preview renders the real deck in a sandboxed frame at the current step and makes no writes; it reads each board once. Videos show as a thumbnail and a link. The size meter measures the exact request body against 300,000 bytes and blocks Finish over it. Drafts are kept on the device per date (localStorage, which needs Own address; without it the page still works and says the draft isn't kept). Finish posts to `finish_url` and shows the new address or the server's error. The same date again updates the same page. When the date already has a deck that this open page didn't publish, Finish asks before replacing it (the server refuses `?new=1` without storing anything; nothing is read, so no data mode is loosened), and says how many host slides are empty.
+- **Builder:** one step per due slide. Preview renders the real deck in a sandboxed frame at the current step and makes no writes; it reads each board once. Videos show as a thumbnail and a link. The size meter measures the exact request body against 300,000 bytes and blocks Finish over it. Drafts are kept on the device per date (localStorage, which needs Own address; without it the page still works and says the draft isn't kept). Finish posts to `finish_url` and shows the new address or the server's error. The same date again updates the same page. When the date already has a deck, Finish asks before replacing it, every time (the server refuses `?new=1` without storing anything; nothing is read, so no data mode is loosened), and says how many host slides are empty.
 - **Videos:** YouTube plays in the deck, keeps the clicker working, and can move on when it ends. TikTok plays in its own player and is advanced by hand. A TikTok short link (`vm.tiktok.com`) can't be read in the browser: paste the full `tiktok.com/@name/video/…` link.
 - **Meeting:** on the closing slide, on or after the record's date, it posts `{kind: "presented", date, host}` to Events once per browser. The flag is set only after the POST succeeds.
 - **Next Up** (`kit/nextup.js`) is replayed from zero on every load: the Store's owner ops in id order, plus the presented events. The first valid event per date wins, and records with the wrong `by` are ignored. Setup sends each change as its own op (move up or down, out, back in, add, remove, mark presented or not, start a new rotation), so two tabs can't lose an edit. The Builder lists who is up; the closing slide names the next hosts after today's.
@@ -195,7 +195,9 @@ host who isn't on the roster: Next as it is.
 
 ## Revoking a host
 
-`python3 tools/setup.py <agent-link-file> meeting.json state.json --revoke <host>` unpublishes that host's Builder and **moves the Store**. It publishes a fresh Store, copies the owner records over with owner-key writes (the latest template, every Next Up op in order, the latest today record), adds a `remove` op for the host, mints a new key, and republishes Setup and the other Builders with the new Store URL. Then it unpublishes the old Store, so the host's saved copy of the Store URL stops answering. Hand the owner the same Setup link; the other hosts keep their Builder links.
+`python3 tools/setup.py <agent-link-file> meeting.json state.json --revoke <host>` unpublishes that host's Builder and **moves the Store**. It publishes a fresh Store, copies the owner records over with owner-key writes (the latest template, every Next Up op in order, the latest today record), adds a `remove` op for the host, mints a new key, and republishes Setup and the other Builders with the new Store URL. Then it unpublishes the old Store, so the host's saved copy of the Store URL stops answering. Hand the owner the same Setup link; the other hosts keep their Builder links. Revoke only a host the person asked to remove, never to make a list of hosts match (by `setup.py` or by `meeting_setup`).
+
+**What a revoked host keeps:** the page they saved still holds the board links and the Events address. They can read and change those boards until the owner turns the board link off or rotates it (then `--boards`), and they can send false "presented" records, which the owner corrects on Setup. Tell the owner.
 
 ## Clearing presented history
 

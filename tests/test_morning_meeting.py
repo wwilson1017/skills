@@ -50,6 +50,43 @@ out.afterStranger = after(four, 'Z');
 console.log(JSON.stringify(out));
 '''
 
+# Finish: the Builder's own publish() and blank(), cut from kit/builder.html, against a stub server that holds one deck.
+PUBLISH_CASES = r'''
+const src = require('fs').readFileSync(process.argv[1], 'utf8');
+const code = src.slice(src.indexOf('  const blank = () =>'), src.indexOf("  (async () => {\n    try {\n      const [store"));
+const FINISH = 'https://x/finish';
+let deck = null, posts = [], day = '2026-12-01', steps = [], values = {};
+const nodes = { finish: {}, result: { kids: [], replaceChildren(...k) { this.kids = k; } } };
+const fetch = async (url, o) => {
+  posts.push(url.slice(FINISH.length));
+  if (url.endsWith('?new=1') && deck) return { ok: false, status: 409, json: async () => ({ ok: false, exists: true }) };
+  deck = o.body;
+  return { ok: true, status: 200, json: async () => ({ ok: true, url: 'https://deck' }) };
+};
+const el = (tag, props) => ({ tag, ...props });
+new Function('steps', 'filledBy', 'resolve', '$', 'body', 'date', 'fetch', 'el', 'ext', 'changed', 'FINISH', code)(
+  steps, s => s.filled_by, x => values[x.s.type + x.k] || {}, id => nodes[id], () => 'mine', () => day, fetch, el, u => u, () => {}, FINISH);
+const tick = () => new Promise(r => setTimeout(r));
+const press = async f => { await f(); await tick(); };
+const said = () => nodes.result.kids.filter(k => typeof k === 'string').join('');
+const button = () => nodes.result.kids.find(k => k.tag === 'button');
+(async () => {
+  const out = {};
+  await press(nodes.finish.onclick); out.first = [deck, said()];
+  deck = 'another host'; posts = [];
+  await press(nodes.finish.onclick); out.again = [deck, said(), button().textContent, [...posts]];
+  await press(button().onclick); out.replaced = [deck, posts.at(-1)];
+  deck = 'someone else'; await press(nodes.finish.onclick); out.third = [deck, posts.at(-1)];
+  const b = button(); day = '2026-12-02'; await press(b.onclick); out.otherDay = deck;   // the date moved: no publish
+  day = '2026-12-01';
+  steps.push({ s: { type: 'text', filled_by: 'host' }, k: 1 }, { s: { type: 'text', filled_by: 'host' }, k: 2 },
+    { s: { type: 'text', filled_by: 'done' }, k: 3 }, { own: true, s: { type: 'text' }, k: 4 }, { s: { type: 'today', filled_by: 'host' }, k: 5 });
+  values = { text2: { text: 'hi' } };
+  await press(nodes.finish.onclick); out.blank = said();
+  console.log(JSON.stringify(out));
+})();
+'''
+
 # Slide rules, run by node against kit/rules.js.
 RULES_CASES = r'''
 const R = require(process.argv[1]);
@@ -143,6 +180,25 @@ class MorningMeetingKit(unittest.TestCase):
         deck = (ROOT / 'skills' / 'deck' / 'template.html').read_text()
         meeting = (KIT / 'meeting.html').read_text()
         self.assertEqual(ENGINE.search(meeting).group(0), ENGINE.search(deck).group(0))
+
+    @unittest.skipUnless(shutil.which('node'), 'node not installed')
+    def test_finish_asks_before_replacing_every_time(self):
+        run = subprocess.run(['node', '-e', PUBLISH_CASES, str(KIT / 'builder.html')], capture_output=True, text=True, check=True)
+        out = json.loads(run.stdout)
+        self.assertEqual(out['first'], ['mine', 'Published: https://deck'])
+        self.assertEqual(out['again'], ['another host', 'Replace the deck for 2026-12-01? ', 'Replace it', ['?new=1']])
+        self.assertEqual(out['replaced'], ['mine', ''])
+        self.assertEqual(out['third'], ['someone else', '?new=1'])
+        self.assertEqual(out['otherDay'], 'someone else')
+        self.assertIn('replaces all of it, and 2 of your slides here are empty. Not published yet.', out['blank'])
+
+    @unittest.skipUnless(shutil.which('node'), 'node not installed')
+    def test_a_youtube_live_link_plays(self):
+        find = re.search(r'const ytId = .*', (KIT / 'render.js').read_text(encoding='utf-8')).group(0)
+        cases = ['https://www.youtube.com/live/abcdefghijk?si=x', 'https://youtu.be/abcdefghijk', 'https://www.youtube.com/live/short']
+        js = find + f'console.log(JSON.stringify({json.dumps(cases)}.map(v => ytId(v) || "")))'
+        run = subprocess.run(['node', '-e', js], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(run.stdout), ['abcdefghijk', 'abcdefghijk', ''])
 
     @unittest.skipUnless(shutil.which('node'), 'node not installed')
     def test_next_up_fold(self):

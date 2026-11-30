@@ -55,7 +55,7 @@ Kit files are in `kit/` (the pages, `render.js`, `rules.js`, `nextup.js`, `lean.
 
 ## Slide rules
 
-Each template slide has a **when** and a **filled_by**. The Builder shows only the slides due on the meeting date, one step each, with a live preview of that slide.
+Each template slide has a **when** and a **filled_by**. A date whose weekday isn't in the template's `schedule` has no meeting: the Builder says so and won't publish. On a meeting day the Builder shows only the slides due, one step each, with a live preview of that slide.
 
 | `when` | Due |
 |---|---|
@@ -122,6 +122,10 @@ A slide `{"type": "board", "title": "Safety", "board": "safety"}` shows a Projec
 - **Videos:** YouTube plays in the deck, keeps the clicker working, and can move on when it ends. TikTok plays in its own player and is advanced by hand. A TikTok short link (`vm.tiktok.com`) can't be read in the browser: paste the full `tiktok.com/@name/video/…` link.
 - **Meeting:** on the closing slide, on or after the record's date, it posts `{kind: "presented", date, host}` to Events once per browser. The flag is set only after the POST succeeds.
 - **Next Up** (`kit/nextup.js`) is replayed from zero on every load: the Store's owner ops in id order, plus the presented events. The first valid event per date wins, and records with the wrong `by` are ignored. Setup sends each change as its own op (move up or down, out, back in, add, remove, mark presented or not, start a new rotation), so two tabs can't lose an edit. The Builder lists who is up; the closing slide names the next hosts after today's.
+
+## Adding a host
+
+`python3 tools/setup.py <agent-link-file> meeting.json state.json --add-host <name>` publishes a fresh Builder for them (linked to Meeting, with the Store, Events, `finish_url` and board links), adds them to Next Up with an owner op, records them in `state.json`, and republishes Setup with their link. Add the name to `meeting.json`'s `hosts` too, so a later `--repair` keeps them. If it stops part-way, run it again. Setup's own Add host only offers people who already have a Builder link (someone removed from the rotation); a brand-new name always comes through the AI, so nobody can come up next without a page to build from.
 
 ## Revoking a host
 

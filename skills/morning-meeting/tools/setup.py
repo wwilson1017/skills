@@ -2,7 +2,8 @@
 """Set up a morning meeting on Simple Sites: create the pages, then populate them. Python standard library only.
 
 usage: setup.py <agent-link-file> <meeting.json> <state.json> [--repair | --revoke <host> | --boards
-                                                                | --today <today.json> | --ideas <ideas.json>]
+                                                                | --today <today.json> | --ideas <ideas.json>
+                                                                | --add-host <name>]
 
 --revoke <host>: unpublish that host's Builder and move the Store (a fresh page with the owner records copied over
 and a new key; the old Store is unpublished), so the host's copy of the Store URL stops working. Setup and the other
@@ -13,6 +14,9 @@ Builder, publish fresh Builders for the hosts in meeting.json (the roster the ow
 from the restored Setup), and republish Setup and Meeting.
 --boards: republish Meeting, Setup and the Builders with each board's current link (after one was turned off or
 rotated).
+--add-host <name>: a new host joins: a fresh Builder of their own (linked to Meeting, with the Store, Events and
+board links), a Next Up `add` op, and Setup republished with their link. Add them to meeting.json's hosts too, so a
+later --repair keeps them.
 --today <file>: write the today record (GTD data, see SKILL.md) to the Store as an owner record, and nothing else.
 --ideas <file>: the same for quote ideas ({"quotes": [{"text", "by", "source", "questions"}]}).
 Every other run fetches Thomas Riner's Lean video library and embeds a trimmed copy in each Builder when it fits;
@@ -309,6 +313,15 @@ def main():
                 unpublish_quietly(link, r['id'])
         s['builders'] = new_builders(link, cfg['hosts'], s['meeting'])
         save(state_file, s)
+    elif mode[:1] == ['--add-host'] and len(mode) == 2:
+        s = json.loads(Path(state_file).read_text())
+        host = mode[1].strip()
+        if not host:
+            sys.exit('the host needs a name')
+        if host not in s['builders']:  # a re-run after a stop part-way reuses the Builder already made
+            s['builders'][host] = new_builders(link, [host], s['meeting'])[host]
+            save(state_file, s)
+        owner_write(s['store'], s['owner_key'], {'kind': 'nextup', 'op': 'add', 'host': host})
     elif mode == ['--boards']:  # after a board link was turned off or rotated: republish with the current links
         s = json.loads(Path(state_file).read_text())
     elif not mode:

@@ -59,7 +59,10 @@ out.firstWeekday = R.firstMeetingOfMonth(wk, '2026-08-20');
 out.firstOnFirst = R.firstMeetingOfMonth(wk, '2026-12-09');
 out.dueFirst = ['2026-08-01', '2026-08-03', '2026-08-04'].map(d => R.due({ when: 'first' }, d, wk));
 out.dueDays = ['2026-11-30', '2026-12-01', '2026-12-02'].map(d => R.due({ when: [1, 3] }, d, wk));
-out.dueDaily = ['2026-11-30', '2026-12-05'].map(d => R.due({}, d, wk) && R.due({ when: 'daily' }, d, wk));
+out.dueDaily = ['2026-11-30', '2026-12-04'].map(d => R.due({}, d, wk) && R.due({ when: 'daily' }, d, wk));
+// Off the schedule nothing is due, whatever the slide's when: Sat and Sun for a weekday meeting, Tue for a Mon/Wed one.
+out.offSchedule = [['2026-12-05', wk], ['2026-12-06', wk], ['2026-12-01', [1, 3]]].flatMap(([d, s]) =>
+  [{}, { when: 'daily' }, { when: [d === '2026-12-01' ? 2 : 6, 0] }, { when: 'first' }].map(x => R.due(x, d, s)));
 const list = { filled_by: 'rotating', items: ['a', 'b', 'c'] };
 out.rotate = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-07'].map(d => R.rotation(list, d, wk, '2026-11-30'));
 out.rotateMondays = ['2026-11-30', '2026-12-07', '2026-12-14'].map(d => R.rotation({ ...list, when: [1] }, d, wk, '2026-11-30'));
@@ -171,6 +174,7 @@ class MorningMeetingKit(unittest.TestCase):
         self.assertEqual(out['dueFirst'], [False, True, False])    # Aug 1, Aug 3, Aug 4
         self.assertEqual(out['dueDays'], [True, False, True])      # Mon, Tue, Wed for [1, 3]
         self.assertEqual(out['dueDaily'], [True, True])
+        self.assertEqual(out['offSchedule'], [False] * 12)
         self.assertEqual(out['rotate'], ['a', 'b', 'c', 'a', 'c'])   # one per meeting; the weekend doesn't count
         self.assertEqual(out['rotateMondays'], ['a', 'b', 'c'])      # a Mondays-only slide moves on weekly
         self.assertEqual(out['bytes'], [1, 2, 3, 4, 300000, 300001])

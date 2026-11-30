@@ -13,7 +13,7 @@ ENGINE = re.compile(r'<script>\n\(\(\) => \{\n  const \$ = id.*?</script>', re.S
 
 # Next Up cases, run by node against kit/nextup.js. o = owner op, e = visitor presented event.
 NEXTUP_CASES = r'''
-const { fold, after, firstMeetingOfMonth } = require(process.argv[1]);
+const { fold, after } = require(process.argv[1]);
 const o = (id, d) => ({ id, by: 'owner', data: { kind: 'nextup', ...d } });
 const e = (id, date, host, by = 'visitor') => ({ id, by, data: { kind: 'presented', date, host } });
 const roster = (id, hosts, from = '2026-01-01') => o(id, { op: 'roster', hosts, from });
@@ -38,15 +38,36 @@ out.round = fold([roster(1, ['A', 'B'])], [e(1, '2026-01-10', 'A'), e(2, '2026-0
 // 25 pending events in any id order.
 const many = Array.from({ length: 25 }, (_, k) => e(100 - k, `2026-03-${String(k + 1).padStart(2, '0')}`, ['A', 'B', 'C', 'D'][k % 4]));
 out.backlog = fold([roster(1, ['A', 'B', 'C', 'D'])], many).next;
-// First meeting of the month comes from the schedule: Dec 2026 starts on a Tuesday; a Mon-only meeting's is the 7th.
-out.firstMon = firstMeetingOfMonth([1], '2026-12-15');
-out.firstWeekday = firstMeetingOfMonth([1, 2, 3, 4, 5], '2026-11-20');
+// Setup's rotation edits: move up and down, add, remove.
+out.moved = fold([roster(1, ['A', 'B', 'C']), o(2, { op: 'move', host: 'C', to: 0 }), o(3, { op: 'move', host: 'A', to: 2 })], []).hosts;
+out.addRemove = fold([roster(1, ['A', 'B']), o(2, { op: 'add', host: 'D' }), o(3, { op: 'remove', host: 'A' }), o(4, { op: 'add', host: 'B' })], []).hosts;
 // The closing slide's Next up: never this meeting's host, starting from the host after them.
 const four = fold([roster(1, ['A', 'B', 'C', 'D'])], [e(1, '2026-01-10', 'B')]);      // next: A, C, D
 out.afterA = after(four, 'A');
 out.afterC = after(four, 'C');
 out.afterLast = after(fold([roster(1, ['A', 'B', 'C'])], [e(1, '2026-01-10', 'A'), e(2, '2026-01-11', 'B')]), 'C');
 out.afterStranger = after(four, 'Z');
+console.log(JSON.stringify(out));
+'''
+
+# Slide rules, run by node against kit/rules.js.
+RULES_CASES = r'''
+const R = require(process.argv[1]);
+const wk = [1, 2, 3, 4, 5], out = {};
+out.firstMon = R.firstMeetingOfMonth([1], '2026-12-15');
+out.firstWeekday = R.firstMeetingOfMonth(wk, '2026-08-20');
+out.firstOnFirst = R.firstMeetingOfMonth(wk, '2026-12-09');
+out.dueFirst = ['2026-08-01', '2026-08-03', '2026-08-04'].map(d => R.due({ when: 'first' }, d, wk));
+out.dueDays = ['2026-11-30', '2026-12-01', '2026-12-02'].map(d => R.due({ when: [1, 3] }, d, wk));
+out.dueDaily = ['2026-11-30', '2026-12-05'].map(d => R.due({}, d, wk) && R.due({ when: 'daily' }, d, wk));
+const list = { filled_by: 'rotating', items: ['a', 'b', 'c'] };
+out.rotate = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-07'].map(d => R.rotation(list, d, wk, '2026-11-30'));
+out.rotateMondays = ['2026-11-30', '2026-12-07', '2026-12-14'].map(d => R.rotation({ ...list, when: [1] }, d, wk, '2026-11-30'));
+out.bytes = ['a', 'é', '€', '😀', 'x'.repeat(300000), 'é' + 'x'.repeat(299999)].map(R.bodyBytes);
+out.fits = [R.fits('€'.repeat(100000)), R.fits('€'.repeat(100000) + 'x')];
+out.yt = ['https://www.youtube.com/watch?v=aqz-KE-bpKQ', 'https://youtu.be/aqz-KE-bpKQ?t=3', 'https://www.youtube.com/watch?list=x&v=aqz-KE-bpKQ',
+          'https://evil.example/watch?v=aqz-KE-bpKQ'].map(u => R.youtubeId(u) || null);
+out.tt = ['https://www.tiktok.com/@some.one/video/7301234567890123456?lang=en', 'https://vm.tiktok.com/ZMabc/'].map(u => R.tiktokId(u) || null);
 console.log(JSON.stringify(out));
 '''
 
@@ -61,7 +82,8 @@ class MorningMeetingKit(unittest.TestCase):
         self.assertNotIn('STORE', meeting)                       # a deck never carries the Store URL
         self.assertNotIn('no-referrer', meeting)                 # outputs keep the default, so YouTube plays
         builder = (KIT / 'builder.html').read_text()
-        for slot in ('__DECK_JSON__', '__STORE_DATA__', '__EVENTS_DATA__', '__FINISH_URL__', '__HOST__', '/*NEXTUP_JS*/'):
+        for slot in ('__DECK_JSON__', '__STORE_DATA__', '__EVENTS_DATA__', '__FINISH_URL__', '__HOST__', '__CATALOG_JSON__',
+                     '/*NEXTUP_JS*/', '/*RULES_JS*/'):
             self.assertIn(slot, builder)
         setup = (KIT / 'setup.html').read_text()
         for slot in ('__STORE_DATA__', '__OWNER_KEY__', '__EVENTS_DATA__', '__BUILDERS_JSON__', "redirect: 'error'"):
@@ -136,8 +158,48 @@ class MorningMeetingKit(unittest.TestCase):
         self.assertEqual(out['afterC'], ['D', 'A'])
         self.assertEqual(out['afterLast'], ['A', 'B'])
         self.assertEqual(out['afterStranger'], ['A', 'C', 'D'])
-        self.assertEqual(out['firstMon'], '2026-12-07')
-        self.assertEqual(out['firstWeekday'], '2026-11-02')
+        self.assertEqual(out['moved'], ['C', 'B', 'A'])
+        self.assertEqual(out['addRemove'], ['B', 'D'])
+
+    @unittest.skipUnless(shutil.which('node'), 'node not installed')
+    def test_slide_rules(self):
+        run = subprocess.run(['node', '-e', RULES_CASES, str(KIT / 'rules.js')], capture_output=True, text=True, check=True)
+        out = json.loads(run.stdout)
+        self.assertEqual(out['firstMon'], '2026-12-07')            # Dec 2026 starts on a Tuesday
+        self.assertEqual(out['firstWeekday'], '2026-08-03')        # Aug 2026 starts on a Saturday
+        self.assertEqual(out['firstOnFirst'], '2026-12-01')
+        self.assertEqual(out['dueFirst'], [False, True, False])    # Aug 1, Aug 3, Aug 4
+        self.assertEqual(out['dueDays'], [True, False, True])      # Mon, Tue, Wed for [1, 3]
+        self.assertEqual(out['dueDaily'], [True, True])
+        self.assertEqual(out['rotate'], ['a', 'b', 'c', 'a', 'c'])   # one per meeting; the weekend doesn't count
+        self.assertEqual(out['rotateMondays'], ['a', 'b', 'c'])      # a Mondays-only slide moves on weekly
+        self.assertEqual(out['bytes'], [1, 2, 3, 4, 300000, 300001])
+        self.assertEqual(out['fits'], [True, False])
+        self.assertEqual(out['yt'], ['aqz-KE-bpKQ', 'aqz-KE-bpKQ', 'aqz-KE-bpKQ', None])
+        self.assertEqual(out['tt'], ['7301234567890123456', None])
+
+    def test_catalog_trim_and_fit(self):
+        sys.path.insert(0, str(ROOT / 'skills' / 'morning-meeting' / 'tools'))
+        import setup
+        rows = [['dVHJWLkcEpk', 'Interview', [[3, 1], [3, 0]], 'a long description'],
+                ['https://example.com/x', 'Not YouTube', [[1, 0]], 'resource'],
+                ['VLyBd6DF7Is', 'Desk </script> 3S', [[1, 0]], 'more', 'extra']]
+        page = ('<html><script type="application/json" id="tr-catalog">'
+                + json.dumps({'categories': [['Wastes', ['a', 'b']], ['Culture', ['General']]], 'videos': rows}).replace('</', '<\/')
+                + '</script></html>')
+        cat = setup.trim_catalog(page)
+        self.assertEqual(cat['videos'], [['dVHJWLkcEpk', 'Interview', [3]], ['VLyBd6DF7Is', 'Desk </script> 3S', [1]]])
+        self.assertEqual(cat['categories'], [['Wastes'], ['Culture']])
+        self.assertIn('Thomas Riner', cat['credit'])
+        self.assertIsNone(setup.trim_catalog('<html>no library</html>'))
+        builder = '<script type="application/json" id="catalog">"__CATALOG_JSON__"</script>'
+        with mock.patch('sys.stderr'):
+            embedded, small = setup.with_catalog(builder, cat, 10_000), setup.with_catalog(builder, cat, 100)
+        self.assertNotIn('</script> 3S', embedded)                    # escaped inside the script element
+        self.assertEqual(json.loads(embedded.split('>', 1)[1].rsplit('<', 1)[0]), cat)
+        self.assertIn('>null<', small)                                 # too big: the Builder links out instead
+        self.assertIn('>null<', setup.with_catalog(builder, None, 10_000))
+        self.assertFalse(list(ROOT.rglob('*catalog*.json')))           # the library is never in the repo
 
 
 if __name__ == '__main__':

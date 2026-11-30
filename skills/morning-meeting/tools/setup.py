@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Set up a morning meeting on Simple Sites: create the pages, then populate them. Python standard library only.
 
-usage: setup.py <agent-link-file> <meeting.json> <state.json> [--repair | --revoke <host> | --boards]
+usage: setup.py <agent-link-file> <meeting.json> <state.json> [--repair | --revoke <host> | --boards
+                                                                | --today <today.json> | --ideas <ideas.json>]
 
 --revoke <host>: unpublish that host's Builder and move the Store (a fresh page with the owner records copied over
 and a new key; the old Store is unpublished), so the host's copy of the Store URL stops working. Setup and the other
@@ -12,6 +13,10 @@ Builder, publish fresh Builders for the hosts in meeting.json (the roster the ow
 from the restored Setup), and republish Setup and Meeting.
 --boards: republish Meeting, Setup and the Builders with each board's current link (after one was turned off or
 rotated).
+--today <file>: write the today record (GTD data, see SKILL.md) to the Store as an owner record, and nothing else.
+--ideas <file>: the same for quote ideas ({"quotes": [{"text", "by", "source", "questions"}]}).
+Every other run fetches Thomas Riner's Lean video library and embeds a trimmed copy in each Builder when it fits;
+otherwise the Builders link out to his finder.
 
 meeting.json: {"title": "...", "schedule": [1,2,3,4,5], "hosts": ["Ana", "Ben"], "from": "YYYY-MM-DD",
                "slides": [{"type": "text"|"picture"|"video"|"board", ...}]}   (picture src: an absolute URL on the assets
@@ -26,6 +31,7 @@ stops part-way, run the same command again.
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
@@ -52,7 +58,7 @@ def command(link, name, body=None, **args):
 
 def script_json(value):
     """JSON safe inside a <script> element: every < escaped, as the server does for records."""
-    return json.dumps(value).replace('<', '\\u003c')
+    return json.dumps(value, separators=(',', ':')).replace('<', '\\u003c')
 
 
 def fill(text, **values):
@@ -133,6 +139,56 @@ def unpublish_quietly(link, site_id):
 
 
 BOARDS = {'safety': 'Safety', 'ofi': 'OFI', 'henkaten': 'Henkaten'}
+FINDER = 'https://thomasriner.com/lean-farming-innovation/'
+MCP_BYTES = 4 * 1024 * 1024 - 64 * 1024  # the MCP request limit, less room for the rest of the call
+
+
+def trim_catalog(html):
+    """Thomas Riner's library from his finder page's <script id="tr-catalog"> (rows [id, title, [[main, sub]...],
+    description]), cut to what the picker uses: YouTube videos only, [id, title, [main categories]], credited."""
+    m = re.search(r'<script[^>]*\bid="tr-catalog"[^>]*>(.*?)</script>', html, re.S)
+    if not m:
+        return None
+    cat = json.loads(m.group(1))
+    videos = [[r[0], r[1], sorted({p[0] for p in r[2] if isinstance(p, list) and p and isinstance(p[0], int)})]
+              for r in cat['videos']
+              if isinstance(r, list) and len(r) >= 3 and isinstance(r[0], str) and re.fullmatch(r'[\w-]{11}', r[0])
+              and isinstance(r[1], str) and isinstance(r[2], list)]
+    return {'credit': "Thomas Riner's Lean video library", 'source': FINDER,
+            'categories': [[c[0]] for c in cat['categories']], 'videos': videos}
+
+
+def fetch_catalog():
+    """His finder page, fetched at setup (he OK'd it); never stored in the repo. None when it can't be had."""
+    req = Request(FINDER, headers={'User-Agent': 'Mozilla/5.0 (compatible; morning-meeting-setup)',
+                                   'Accept': 'text/html,application/xhtml+xml'})
+    try:
+        with urlopen(req, timeout=60) as r:
+            return trim_catalog(r.read().decode('utf-8', errors='replace'))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f'note: no video library ({type(exc).__name__}); Builders link out to {FINDER}', file=sys.stderr)
+        return None
+
+
+def page_limit(link):
+    """The account's page size limit, from HELP."""
+    def find(v):
+        if isinstance(v, dict):
+            if isinstance(v.get('page_bytes'), int):
+                return v['page_bytes']
+            return next((x for x in map(find, v.values()) if x), None)
+    return find(read(link, 'HELP')) or 2_000_000
+
+
+def with_catalog(builder, catalog, limit):
+    """The Builder with the library embedded, when Builder plus library fits the page limit and an MCP request
+    (a folder site's JSON is another origin with no CORS, so it has to be on the page); otherwise with none."""
+    if catalog:
+        html = fill(builder, CATALOG_JSON=script_json(catalog))
+        if len(html.encode()) <= limit and len(json.dumps({'content': html}).encode()) <= MCP_BYTES:
+            return html
+        print(f'note: the video library does not fit a page here; Builders link out to {FINDER}', file=sys.stderr)
+    return fill(builder, CATALOG_JSON='null')
 
 
 def board_links(link, names, slides):
@@ -158,18 +214,19 @@ def board_links(link, names, slides):
     return out
 
 
-def populate(link, kit, store, events, meeting, setup, builders, key, boards):
+def populate(link, kit, store, events, meeting, setup, builders, key, boards, catalog=None):
     """Meeting knows only the Events URL (Preview's copy not even that) and the board links; Builders and Setup get the
     Store URL."""
     deck = fill(kit['meeting.html'].replace('/*RENDER_JS*/', kit['render.js']), BOARDS=script_json(boards))
     command(link, 'PUBLISH', {'content': fill(deck, EVENTS_URL=json.dumps(events['data_url']))}, id=meeting['id'])
     preview_deck = fill(deck, EVENTS_URL='""')
+    limit = page_limit(link)
     for host, page in builders.items():
-        html = fill(kit['builder.html'].replace('/*NEXTUP_JS*/', kit['nextup.js']),
+        html = fill(kit['builder.html'].replace('/*NEXTUP_JS*/', kit['nextup.js']).replace('/*RULES_JS*/', kit['rules.js']),
                     DECK_JSON=script_json(preview_deck), STORE_DATA=json.dumps(store['data_url']),
                     EVENTS_DATA=json.dumps(events['data_url']), FINISH_URL=json.dumps(page['finish_url']),
                     HOST=json.dumps(host).replace('<', '\\u003c'))
-        command(link, 'PUBLISH', {'content': html}, id=page['id'])
+        command(link, 'PUBLISH', {'content': with_catalog(html, catalog, limit)}, id=page['id'])
     links = [{'host': h, 'url': p['address']} for h, p in builders.items()]
     html = fill(kit['setup.html'].replace('/*NEXTUP_JS*/', kit['nextup.js']), STORE_DATA=json.dumps(store['data_url']),
                 OWNER_KEY=json.dumps(key), EVENTS_DATA=json.dumps(events['data_url']), BUILDERS_JSON=script_json(links))
@@ -191,7 +248,7 @@ def save(state_file, state):
 
 
 def initial_records(cfg):
-    return [{'kind': 'template', 'title': cfg['title'], 'schedule': cfg['schedule'], 'slides': cfg['slides']},
+    return [{'kind': 'template', 'title': cfg['title'], 'schedule': cfg['schedule'], 'from': cfg['from'], 'slides': cfg['slides']},
             {'kind': 'nextup', 'op': 'roster', 'hosts': cfg['hosts'], 'from': cfg['from']}]
 
 
@@ -199,7 +256,16 @@ def main():
     link_file, meeting_file, state_file, *mode = sys.argv[1:]
     link = Path(link_file).read_text().strip()
     cfg = json.loads(Path(meeting_file).read_text())
-    kit = {name: (KIT / name).read_text() for name in ('meeting.html', 'builder.html', 'setup.html', 'render.js', 'nextup.js')}
+    kit = {name: (KIT / name).read_text() for name in ('meeting.html', 'builder.html', 'setup.html', 'render.js', 'nextup.js', 'rules.js')}
+
+    if mode[:1] in (['--today'], ['--ideas']) and len(mode) == 2:  # one owner record, nothing republished
+        s = json.loads(Path(state_file).read_text())
+        record = json.loads(Path(mode[1]).read_text())
+        if not isinstance(record, dict):
+            sys.exit('the record must be a JSON object')
+        owner_write(s['store'], s['owner_key'], {**record, 'kind': mode[0][2:]})
+        print(f'{mode[0][2:]} record written to the Store')
+        return
 
     if mode[:1] == ['--revoke'] and len(mode) == 2:
         s = json.loads(Path(state_file).read_text())
@@ -248,7 +314,8 @@ def main():
     else:
         sys.exit(__doc__)
     s['boards'] = board_links(link, cfg.get('boards', BOARDS), cfg['slides'])
-    populate(link, kit, s['store'], s['events'], s['meeting'], s['setup'], s['builders'], s['owner_key'], s['boards'])
+    populate(link, kit, s['store'], s['events'], s['meeting'], s['setup'], s['builders'], s['owner_key'], s['boards'],
+             fetch_catalog())
     save(state_file, s)
     print(f'Setup page (keep private): {s["setup"]["address"]}')
     for host, page in s['builders'].items():

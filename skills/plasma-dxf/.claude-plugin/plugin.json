@@ -1,0 +1,19 @@
+{
+  "name": "plasma-dxf",
+  "version": "1.0.0",
+  "description": "Turn photos of a cardboard template with handwritten dimensions into a DXF that cuts on a Tormach plasma table, verified, copied to USB, with a share page and download link.",
+  "license": "MIT",
+  "keywords": [
+    "plasma",
+    "dxf",
+    "cnc",
+    "fabrication"
+  ],
+  "skills": [
+    "./"
+  ],
+  "author": {
+    "name": "wwilson1017",
+    "url": "https://github.com/wwilson1017"
+  }
+}

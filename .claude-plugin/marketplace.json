@@ -4,7 +4,7 @@
     "name": "wwilson1017",
     "url": "https://github.com/wwilson1017"
   },
-  "description": "Skills for Claude Code: page-based interviews, slide decks, Lean morning meetings, recaps, handoffs, competing plans, code review, unlisted pages, and site redos.",
+  "description": "Skills for Claude Code: page-based interviews, slide decks, Lean morning meetings, recaps, handoffs, competing plans, code review, unlisted pages, site redos, and plasma-cutter DXFs.",
   "plugins": [
     {
       "name": "grill-me-page",
@@ -101,6 +101,18 @@
         "code-review",
         "review",
         "codex"
+      ]
+    },
+    {
+      "name": "plasma-dxf",
+      "source": "./skills/plasma-dxf",
+      "description": "Turn photos of a cardboard template with handwritten dimensions into a DXF that cuts on a Tormach plasma table, with a share page and download link.",
+      "category": "productivity",
+      "keywords": [
+        "plasma",
+        "dxf",
+        "cnc",
+        "fabrication"
       ]
     }
   ]

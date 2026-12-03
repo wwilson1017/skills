@@ -1,6 +1,6 @@
 # Skills
 
-Skills for Claude Code and other agents that read `SKILL.md` folders. Nine skills: page-based interviews, browser slide decks, Lean morning meetings, recaps, handoffs, competing plans, two-stage code review, unlisted share pages, and small-business site redos.
+Skills for Claude Code and other agents that read `SKILL.md` folders. Ten skills: page-based interviews, browser slide decks, Lean morning meetings, recaps, handoffs, competing plans, two-stage code review, unlisted share pages, small-business site redos, and plasma-cutter DXFs from template photos.
 
 ## grill-me-page
 
@@ -194,6 +194,23 @@ npx skills@latest add wwilson1017/skills
 ```
 
 For Stage 2: `npm i -g @openai/codex`, then sign in. Then type `/review-super` on a branch (`report-only` for findings without fixes, `full` to force Stage 2).
+
+## plasma-dxf
+
+Photograph a cardboard template with the dimensions written on it, and get back a DXF that loads and cuts on a Tormach plasma table (PathPilot Conversational, DXF tab). The agent reads every number from the photos, checks that they add up, asks one question at a time about what the photos can't settle (material, bends, hole sizes, spacing), and draws the part, flat patterns for bent parts included. It then verifies the file, copies it to a USB stick with a checksum and ejects it, and builds a share page that shows the part drawn from the DXF with a download button. Every DXF is written in the R14 format of a Fusion 360 export that is known to cut; `examples/conveyor_guard.py` is a worked bent guard.
+
+### Install
+
+```
+npx skills@latest add wwilson1017/skills
+```
+
+```text
+/plugin marketplace add wwilson1017/skills
+/plugin install plasma-dxf@wwilson1017-skills
+```
+
+Then send template photos and type `/plasma-dxf`. Python 3.9+ only; Pillow is optional (for the preview PNG).
 
 ## Licence
 

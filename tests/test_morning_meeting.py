@@ -331,8 +331,7 @@ class MorningMeetingKit(unittest.TestCase):
         self.assertEqual(out['down'], ['Not published: no network', False, True])
         self.assertEqual(out['before'], ['mine next Sam,Jordan', True])
         self.assertEqual(out['moved'], ['mine next Sam', ['https://me/', 'https://x/store-new/data', 'https://x/events/data'], True])
-        for failed, why in zip(out['failed'], ['no network', 'no network', 'Page data not found', 'Page data not found'], strict=True):
-            self.assertEqual(failed, [None, 0, 'Not published: ' + why, False])
+        self.assertEqual(out['failed'], [[None, 0, 'Not published: ' + w, False] for w in ['no network', 'no network', 'Page data not found', 'Page data not found']])
         self.assertEqual(out['stayed'], 'mine next Sam')
         self.assertEqual(out['typed'], 'typed next Sam')
         self.assertEqual(out['moveDay'], [None, 0, 'Not published: the date changed. Press Finish again.', False])

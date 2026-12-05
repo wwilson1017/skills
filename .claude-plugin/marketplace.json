@@ -4,7 +4,7 @@
     "name": "wwilson1017",
     "url": "https://github.com/wwilson1017"
   },
-  "description": "Skills for Claude Code: page-based interviews, slide decks, Lean morning meetings, recaps, handoffs, competing plans, code review, unlisted pages, site redos, and plasma-cutter DXFs.",
+  "description": "Skills for Claude Code: page-based interviews, slide decks, Lean morning meetings, recaps, handoffs, competing plans, code review, unlisted pages, site redos, plasma-cutter DXFs, and scheduled video compilations.",
   "plugins": [
     {
       "name": "grill-me-page",
@@ -113,6 +113,18 @@
         "dxf",
         "cnc",
         "fabrication"
+      ]
+    },
+    {
+      "name": "video-compilation",
+      "source": "./skills/video-compilation",
+      "description": "Cut the clips and photos people post into one captioned, subtitled compilation on a schedule, publish it and share the link, with a setup interview.",
+      "category": "productivity",
+      "keywords": [
+        "video",
+        "ffmpeg",
+        "youtube",
+        "subtitles"
       ]
     }
   ]

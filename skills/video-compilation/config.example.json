@@ -1,0 +1,44 @@
+{
+  "owner": "<who gets build notes and alerts>",
+  "python": "python3",
+  "source": {
+    "adapter": "folder.py",
+    "folder": "~/Dropbox/Team clips"
+  },
+  "publish": {
+    "adapter": "yt_api.py",
+    "fallback": "yt_studio.mjs",
+    "channel_id": "<CHANNEL_ID>",
+    "playlist_id": "<PLAYLIST_ID>",
+    "playlist_name": "<PLAYLIST_NAME>",
+    "privacy": "unlisted",
+    "category_id": 22,
+    "cdp_port": 9222
+  },
+  "share": {
+    "adapter": "webhook.py",
+    "field": "text",
+    "message": "🎬 {title}: {url}\n{names}"
+  },
+  "schedule": {
+    "timezone": "America/New_York",
+    "build": {"days": ["Mon", "Tue", "Wed", "Thu", "Fri"], "time": "12:00"},
+    "share": {"days": ["Mon", "Tue", "Wed", "Thu", "Fri"], "time": "14:00"},
+    "check": {"days": ["Mon", "Tue", "Wed", "Thu", "Fri"], "time": "07:00"}
+  },
+  "names": {"<handle>": "<Full Name>"},
+  "max_seconds": 300,
+  "languages": {"primary": "English", "second": "French"},
+  "title_format": "Highlights for {M}/{D}/{YY}",
+  "title_date": "today",
+  "music": "~/.config/video-compilation/music.mp3",
+  "work_dir": "~/video-compilations",
+  "look": {
+    "bg": "#1F2933",
+    "kicker": "TEAM HIGHLIGHTS",
+    "end_title": "Thanks for watching",
+    "end_kicker": "POST YOURS",
+    "before": "AVANT · BEFORE",
+    "after": "APRÈS · AFTER"
+  }
+}

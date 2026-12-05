@@ -1,0 +1,19 @@
+{
+  "name": "video-compilation",
+  "version": "1.0.0",
+  "description": "A standing loop that cuts the clips and photos people post into one captioned, subtitled compilation on a schedule, publishes it and shares the link.",
+  "license": "MIT",
+  "keywords": [
+    "video",
+    "ffmpeg",
+    "youtube",
+    "subtitles"
+  ],
+  "skills": [
+    "./"
+  ],
+  "author": {
+    "name": "wwilson1017",
+    "url": "https://github.com/wwilson1017"
+  }
+}

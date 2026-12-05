@@ -1,6 +1,6 @@
 # Skills
 
-Skills for Claude Code and other agents that read `SKILL.md` folders. Ten skills: page-based interviews, browser slide decks, Lean morning meetings, recaps, handoffs, competing plans, two-stage code review, unlisted share pages, small-business site redos, and plasma-cutter DXFs from template photos.
+Skills for Claude Code and other agents that read `SKILL.md` folders. Eleven skills: page-based interviews, browser slide decks, Lean morning meetings, recaps, handoffs, competing plans, two-stage code review, unlisted share pages, small-business site redos, plasma-cutter DXFs from template photos, and scheduled video compilations.
 
 ## grill-me-page
 
@@ -211,6 +211,25 @@ npx skills@latest add wwilson1017/skills
 ```
 
 Then send template photos and type `/plasma-dxf`. Python 3.9+ only; Pillow is optional (for the preview PNG).
+
+## video-compilation
+
+People post short clips and photos; this skill cuts them into one captioned video on a schedule, publishes it and shares the link. Each person gets a name card and a caption that says what the clip shows, each clip is trimmed to problem, fix and result, and speech gets subtitles in a second language. The agent makes the edit by looking at every frame sheet and reading every transcript; the scripts do the rest (Whisper transcripts, an ffmpeg render from a small JSON edit, a YouTube uploader that refuses the wrong channel). The owner can type `redo` or `hold` before the link goes out.
+
+The first run is a setup interview, one question at a time: where the clips come from, where the video goes and how it uploads, where the link is shared and as which bot, the schedule, length, languages, titles and music. A shared folder, YouTube and incoming webhooks work as shipped. For other services the agent writes a small adapter to the contract in `adapters.md`.
+
+### Install
+
+```
+npx skills@latest add wwilson1017/skills
+```
+
+```text
+/plugin marketplace add wwilson1017/skills
+/plugin install video-compilation@wwilson1017-skills
+```
+
+Then type `/video-compilation setup`. Needs Python 3.9+ and an ffmpeg with libass and freetype; transcripts use an OpenAI API key. `python3 tools/demo.py` in the skill's folder renders a sample from made-up clips, with no accounts or keys.
 
 ## Licence
 

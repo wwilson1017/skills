@@ -45,7 +45,7 @@ Change them only on the owner's word, and write the change into `config.json`.
   - `adapters/`: adapters the interview wrote for this setup
 - **Adapters:** `source.adapter`, `publish.adapter` (and `publish.fallback`) and `share.adapter` in `config.json` each name a file, looked for in `$CFG/adapters/` first and then `$SK/tools/adapters/`. Run them with `PYTHONPATH="$SK/tools"`, and Python ones with the interpreter in `python` (`config.json`), which has the Google libraries.
 - **Work folder:** `<work_dir>/<date>/`, holding `posts.json`, `raw/`, `prep/`, `edl.json` and the finished mp4. Remove folders older than 14 days, one named folder at a time.
-- **ffmpeg** must have the `ass` and `drawtext` filters; the tools find one or say how to get it. `python3 "$SK/tools/demo.py"` proves the whole engine on made-up clips.
+- **ffmpeg** must have the `ass` and `drawtext` filters; the tools find one or say how to get it. `python3 "$SK/tools/demo.py"` proves the whole engine on made-up clips. On Windows, use `python` (or `py`) wherever this says `python3`; `python3` there is often the Microsoft Store stub.
 
 ## A tick
 

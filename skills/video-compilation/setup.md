@@ -10,7 +10,7 @@ Run this once, when there is no `config.json` or the owner types `setup`. At the
 
 ## 0. Prove the engine (no question)
 
-Run `python3 "$SK/tools/demo.py" <scratch folder>` and look at the result. It needs Python 3.9+ and an ffmpeg with the `ass` and `drawtext` filters; the error says how to get one. On macOS, `brew install ffmpeg-full` is keg-only and sits beside the regular ffmpeg; run `brew upgrade ffmpeg` afterwards, because it upgrades libraries they share.
+Run `python3 "$SK/tools/demo.py" <scratch folder>` and look at the result. It needs Python 3.9+ and an ffmpeg with the `ass` and `drawtext` filters; the error says how to get one. On macOS, `brew install ffmpeg-full` is keg-only and sits beside the regular ffmpeg; run `brew upgrade ffmpeg` afterwards, because it upgrades libraries they share. On Windows, use `python` (or `py`) wherever this says `python3`; `python3` there is often the Microsoft Store stub.
 
 ## 1. Where do the videos and photos come from?
 

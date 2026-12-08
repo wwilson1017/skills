@@ -29,7 +29,8 @@ def secret(name: str) -> str:
         return os.environ[name].strip()
     path = os.path.join(HOME, "secrets.json")
     if os.path.exists(path):
-        if os.stat(path).st_mode & 0o077:
+        # Windows reports 0o666 for ordinary files and chmod can't change it, so check POSIX only.
+        if os.name != "nt" and os.stat(path).st_mode & 0o077:
             sys.exit(f"{path} is readable by others: chmod 600 it")
         with open(path) as f:
             value = json.load(f).get(name)
@@ -55,12 +56,13 @@ def ffmpeg(tool: str = "ffmpeg") -> str:
     dirs = [os.environ.get("VIDEO_COMPILATION_FFMPEG_DIR"), "/opt/homebrew/opt/ffmpeg-full/bin",
             "/usr/local/opt/ffmpeg-full/bin", os.path.dirname(shutil.which("ffmpeg") or "")]
     for d in filter(None, dirs):
-        exe = os.path.join(d, "ffmpeg")
-        if not os.path.exists(exe):
+        exe = shutil.which("ffmpeg", path=d)  # which adds .exe on Windows
+        if not exe:
             continue
         filters = subprocess.run([exe, "-hide_banner", "-filters"], capture_output=True, text=True).stdout
-        if " ass " in filters and " drawtext " in filters:
-            return os.path.join(d, tool)
+        found = shutil.which(tool, path=d)
+        if found and " ass " in filters and " drawtext " in filters:
+            return found
     sys.exit("no ffmpeg with the ass and drawtext filters (libass, freetype). macOS: brew install "
-             "ffmpeg-full. Linux: the distro's ffmpeg usually has both. Or point "
+             "ffmpeg-full. Linux: the distro's ffmpeg usually has both. Windows: winget install Gyan.FFmpeg. Or point "
              "VIDEO_COMPILATION_FFMPEG_DIR at a build that does.")

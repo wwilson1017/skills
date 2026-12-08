@@ -193,6 +193,17 @@ class YouTube(Tmp):
         self.assertEqual(self.run_cli('check')[0], 3)
 
 
+class Secrets(Tmp):
+    def test_open_mode_is_refused_on_posix_only(self):
+        (self.dir / 'secrets.json').write_text(json.dumps({'K': 'v'}))
+        os.chmod(self.dir / 'secrets.json', 0o644)
+        with patch.object(common, 'HOME', str(self.dir)), patch.dict(os.environ, {'K': ''}):
+            with patch.object(common.os, 'name', 'nt'):
+                self.assertEqual(common.secret('K'), 'v')  # Windows can't chmod 600
+            if os.name != 'nt':
+                self.assertRaises(SystemExit, common.secret, 'K')
+
+
 class Demo(Tmp):
     def test_renders_made_up_clips(self):
         try:

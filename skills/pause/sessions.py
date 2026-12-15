@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sessions: park Claude Code sessions on one Simple Sites page and reopen them with a click, from any browser.
 
-  sessions.py setup [--hub NAME]      once, on the hub: publish the page and write the config
+  sessions.py setup [--hub] [--ssh USER@HOST] [--no-watcher]   once on each machine (connects Simple Sites if needed)
   sessions.py pause --title T --state S [--next N] [--keep]   run by /pause inside the session to park
   sessions.py watch                   the hub's standing loop: acts on Resume/Remove clicks from the page
   sessions.py resume <session-id>     open a herdr tab running claude --resume (or focus the one already open)
@@ -9,16 +9,12 @@
   sessions.py render                  rebuild the page from its records
 
 Cards are owner records on one Simple Sites page. The page's data is in collect mode: a Resume or Remove
-click, from any browser or phone, posts a visitor record {op, session, nonce}; the watcher on the hub polls
-for them, acts, and answers with an owner record {kind: ack, nonce, ok, msg} that the page shows. Visitor
-records only ever choose an op and a session already on the page: nothing else in them is used. The hub's
-herdr reaches the session's own machine through `herdr --machine <name>`, so each machine's name here must
-match a herdr machine profile on the hub. Needs Python 3.9+ and no packages.
-
-Config (~/.config/pause-sessions.json, written by setup; copy it to every machine that pauses):
-  {"page_id": 12, "data_url": "https://.../data", "hub": "mini", "ssh": {"mini": "me@mini"}}
-"ssh" is optional: it fills the card's Copy command (an ssh line to paste when the hub isn't listening).
-A machine's name is $PAUSE_MACHINE, or else its short hostname in lower case.
+click, from any browser or phone, posts a visitor record {op, session, nonce}; the watcher on the hub (one
+always-on machine) polls for them, acts, and answers with an owner record {kind: ack, nonce, ok, msg} that
+the page shows. Visitor records only ever choose an op and a session already on the page: nothing else in
+them is used. The hub's herdr reaches the session's own machine through `herdr --machine <name>`, so each
+machine's name must match a herdr machine profile on the hub. A machine's name is $PAUSE_MACHINE, or else its
+short hostname in lower case. Needs Python 3.9+ and herdr; no packages.
 """
 import argparse, datetime, glob, html, json, os, re, shutil, socket, subprocess, sys, time
 import urllib.error, urllib.parse, urllib.request
@@ -27,6 +23,9 @@ CONFIG = os.path.expanduser("~/.config/pause-sessions.json")
 STATE = os.path.expanduser("~/.local/state/pause-sessions-since")  # the watcher's read position
 NONCE = re.compile(r"^[0-9a-f]{16}$")
 LINK_FILE = os.path.expanduser("~/.config/simplesites/link")
+SIMPLESITES = os.environ.get("SIMPLESITES_URL", "https://simplesites.app").rstrip("/")
+TITLE = "Paused sessions"
+LABEL = "local.pause-sessions"  # the watcher's launchd label / systemd unit name
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
@@ -34,7 +33,7 @@ def config():
     try:
         return json.load(open(CONFIG))
     except OSError:
-        raise RuntimeError("no %s: run `sessions.py setup` on the hub, then copy the file here" % CONFIG)
+        raise RuntimeError("no %s: run `sessions.py setup` on this machine first" % CONFIG)
 
 
 def page_id():
@@ -51,7 +50,10 @@ def now():
 
 
 def api(cmd, body=None, **args):
-    link = open(LINK_FILE).read().strip()
+    try:
+        link = open(LINK_FILE).read().strip()
+    except OSError:
+        raise RuntimeError("no Simple Sites link at %s: run `sessions.py setup`" % LINK_FILE)
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(link + "?" + urllib.parse.urlencode(dict(cmd=cmd, **args)), data=data,
                                  headers={"Content-Type": "application/json"})
@@ -78,15 +80,26 @@ def herdr(target, *args):
         return {}
 
 
-def cards():
-    """Fold the page's records into {session: card}; the newest record about a session sets its status."""
+def records():
     recs, since = [], 0
     while True:
         a = api("SITE_DATA", id=page_id(), since=since, limit=200)
         recs += a["records"]
         since = a["next"]
         if not a.get("more"):
-            break
+            return recs
+
+
+def hub(recs):
+    """The machine whose watcher answers clicks: the newest owner record {kind: hub}, set by setup."""
+    names = [r["data"].get("name") for r in recs if r.get("by", "owner") == "owner"
+             and isinstance(r.get("data"), dict) and r["data"].get("kind") == "hub"]
+    return names[-1] if names else ""
+
+
+def cards(recs=None):
+    """Fold the page's records into {session: card}; the newest record about a session sets its status."""
+    recs = records() if recs is None else recs
     out = {}
     for r in recs:
         d = r.get("data") or {}
@@ -112,8 +125,7 @@ def card_html(c, resumed=False):
     e = lambda s: html.escape(str(s or ""), quote=True)
     sid, m, cwd = c["session"], c.get("machine", ""), c.get("cwd", "")
     where = "cd %s && claude --resume %s" % (cwd.replace(" ", "\\ "), sid)
-    ssh = config().get("ssh", {})
-    cmd = "ssh -t %s %s" % (ssh[m], json.dumps(where)) if m in ssh else where
+    cmd = "ssh -t %s %s" % (c["ssh"], json.dumps(where)) if c.get("ssh") else where
     meta = " · ".join(x for x in [m, c.get("project", ""), c.get("branch", ""),
                                   ("resumed " + when(c.get("status_at"))) if resumed else ("paused " + when(c.get("at")))] if x)
     nxt = '<p class="next"><b>Next:</b> %s</p>' % e(c["next"]) if c.get("next") else ""
@@ -199,7 +211,8 @@ document.querySelectorAll("button[data-cmd]").forEach(function(b){b.addEventList
 
 
 def render():
-    cs = cards()
+    recs = records()
+    cs = cards(recs)
     paused = sorted((c for c in cs.values() if c["status"] == "paused"), key=lambda c: c.get("at", ""), reverse=True)
     resumed = sorted((c for c in cs.values() if c["status"] == "resumed"), key=lambda c: c.get("status_at", ""), reverse=True)[:20]
     groups = {}
@@ -210,24 +223,102 @@ def render():
     if resumed:
         body += '<details><summary>Recently resumed (%d)</summary>%s</details>' % (
             len(resumed), "".join(card_html(c, resumed=True) for c in resumed))
-    cfg = config()
-    hub = cfg.get("hub") or "the hub"
-    page = PAGE % {"updated": html.escape(when(now())), "body": body, "hub": html.escape(hub),
-                   "data": json.dumps(cfg["data_url"]), "hubjs": json.dumps(hub).replace("<", "\\u003c")}
+    h = hub(recs) or "the hub"
+    page = PAGE % {"updated": html.escape(when(now())), "body": body, "hub": html.escape(h),
+                   "data": json.dumps(config()["data_url"]), "hubjs": json.dumps(h).replace("<", "\\u003c")}
     return api("PUBLISH", {"content": page, "format": "html", "data": "collect"}, id=page_id())["page"]["address"]
 
 
+def post(url, body):
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError("Simple Sites HTTP %s" % e.code)
+
+
+def connect():
+    """Simple Sites' device sign-in: the person approves in a browser (and can make a free account there);
+    the agent link it hands back is saved to LINK_FILE, mode 600, and never printed."""
+    a = post(SIMPLESITES + "/api/connect", {})
+    token, deadline = a["device_token"], time.time() + float(a["expires_in"])
+    print("Open %s\nCode: %s\nApprove the connection there (it can make a free Simple Sites account)."
+          % (a["url"].replace(token, "[redacted]"), a["user_code"]), flush=True)
+    while time.time() < deadline:
+        time.sleep(float(a.get("interval", 5)))
+        r = post(SIMPLESITES + "/api/connect/poll", {"device_token": token})
+        if r.get("status") == "approved":
+            os.makedirs(os.path.dirname(LINK_FILE), exist_ok=True)
+            fd = os.open(LINK_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(r["agent_url"] + "\n")
+            os.chmod(LINK_FILE, 0o600)
+            return print("Connected; saved the link to %s." % LINK_FILE)
+        if r.get("status") != "pending":
+            break
+    raise RuntimeError("the sign-in code expired: run setup again for a new one")
+
+
+def install_watcher():
+    """Keep `sessions.py watch` running on this machine: a LaunchAgent on macOS, a systemd user unit on Linux."""
+    cmd = [sys.executable, os.path.abspath(__file__), "watch"]
+    path = os.environ.get("PATH", "/usr/bin:/bin")  # so the service finds herdr where this shell does
+    if sys.platform == "darwin":
+        plist = os.path.expanduser("~/Library/LaunchAgents/%s.plist" % LABEL)
+        log_file = os.path.expanduser("~/Library/Logs/pause-sessions.log")
+        args = "".join("<string>%s</string>" % html.escape(x) for x in cmd)
+        os.makedirs(os.path.dirname(plist), exist_ok=True)
+        with open(plist, "w") as f:
+            f.write('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+                    '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>'
+                    '<key>Label</key><string>%s</string><key>ProgramArguments</key><array>%s</array>'
+                    '<key>EnvironmentVariables</key><dict><key>PATH</key><string>%s</string></dict>'
+                    '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>30</integer>'
+                    '<key>StandardOutPath</key><string>%s</string><key>StandardErrorPath</key><string>%s</string>'
+                    '</dict></plist>\n' % (LABEL, args, html.escape(path), log_file, log_file))
+        dom = "gui/%d" % os.getuid()
+        subprocess.run(["launchctl", "bootout", dom + "/" + LABEL], capture_output=True)
+        subprocess.run(["launchctl", "bootstrap", dom, plist], check=True)
+        return "LaunchAgent %s (log %s)" % (LABEL, log_file)
+    if shutil.which("systemctl"):
+        unit = os.path.expanduser("~/.config/systemd/user/%s.service" % LABEL)
+        os.makedirs(os.path.dirname(unit), exist_ok=True)
+        with open(unit, "w") as f:
+            f.write("[Unit]\nDescription=Paused sessions watcher\n\n[Service]\nExecStart=%s\nEnvironment=PATH=%s\n"
+                    "Restart=always\nRestartSec=30\n\n[Install]\nWantedBy=default.target\n" % (" ".join('"%s"' % x for x in cmd), path))
+        subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+        subprocess.run(["systemctl", "--user", "enable", "--now", LABEL], check=True)
+        return "systemd user unit %s (journalctl --user -u %s; run `loginctl enable-linger` if no one stays logged in)" % (LABEL, LABEL)
+    return "nothing: no launchd or systemd here, so keep `%s` running yourself" % " ".join(cmd)
+
+
 def setup(a):
-    """Publish the page with its data in collect mode and write the config. Run once, on the hub."""
-    if os.path.exists(CONFIG) and not a.force:
-        raise RuntimeError("%s exists (page %s): pass --force to make a new page" % (CONFIG, page_id()))
-    page = api("PUBLISH", {"content": "<!DOCTYPE html><title>Paused sessions</title>", "format": "html",
-                           "name": "sessions", "data": "collect"})["page"]
-    cfg = {"page_id": page["id"], "data_url": page["data_url"], "hub": a.hub or machine(), "ssh": {}}
+    """One command per machine: connect Simple Sites, find or make the page, and (on the hub) start the watcher."""
+    if not (shutil.which("herdr") or os.path.exists(os.path.expanduser("~/.local/bin/herdr"))):
+        print("warning: herdr isn't installed here; pause and resume run in herdr tabs.")
+    if not os.path.exists(LINK_FILE):
+        connect()
+    pages = [p for p in api("SITES")["sites"] if p.get("kind") == "page" and p.get("title") == TITLE
+             and p.get("data") == "collect" and p.get("status") == "published"]
+    if pages:
+        page = max(pages, key=lambda p: p["id"])
+    else:
+        page = api("PUBLISH", {"content": "<!DOCTYPE html><title>%s</title>" % TITLE, "format": "html",
+                               "name": "sessions", "data": "collect"})["page"]
+    cfg = {"page_id": page["id"], "data_url": page["data_url"]}
+    if a.ssh:
+        cfg["ssh"] = a.ssh
     os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
     with open(CONFIG, "w") as f:
         json.dump(cfg, f, indent=2)
-    print("wrote %s; page %s at %s" % (CONFIG, page["id"], render()))
+    current = hub(records())
+    if a.hub or not current:
+        api("SITE_DATA_ADD", {"data": {"kind": "hub", "name": machine(), "at": now()}}, id=page_id())
+        current = machine()
+    if current == machine() and not a.no_watcher:
+        print("watcher: " + install_watcher())
+    print("this machine: %s; hub: %s; page: %s" % (machine(), current, render()))
 
 
 def first_cwd(sid):
@@ -259,6 +350,8 @@ def pause(a):
     rec = {"kind": "pause", "session": sid, "machine": machine(), "cwd": cwd, "project": project,
            "branch": git(cwd, "branch", "--show-current"), "title": a.title[:80], "state": a.state[:400],
            "next": (a.next or "")[:200], "at": now()}
+    if config().get("ssh"):
+        rec["ssh"] = config()["ssh"]
     pane = os.environ.get("HERDR_PANE_ID", "")
     if os.environ.get("HERDR_ENV") == "1" and pane:
         try:
@@ -385,8 +478,9 @@ def main():
     for op in ("resume", "dismiss", "_close"):
         sub.add_parser(op).add_argument("target")
     p = sub.add_parser("setup")
-    p.add_argument("--hub", help="the name the page shows for the watcher's machine (default: this one)")
-    p.add_argument("--force", action="store_true", help="make a new page even if the config exists")
+    p.add_argument("--hub", action="store_true", help="make this machine the hub (the first machine set up is)")
+    p.add_argument("--ssh", help="user@host that reaches this machine, for the cards' Copy command")
+    p.add_argument("--no-watcher", action="store_true", help="don't install the watcher service")
     sub.add_parser("render")
     sub.add_parser("watch")
     a = ap.parse_args()

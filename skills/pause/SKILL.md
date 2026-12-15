@@ -21,7 +21,7 @@ Parks the session. A card goes on your Paused sessions page, and the tab closes 
    Add `--keep` when the user asked to list it but leave the tab open.
 3. Reply in two lines: the page address, and that the tab closes now. Don't start any more work: the pane closes as soon as the turn ends.
 
-If it fails with "no ~/.config/pause-sessions.json", tell the user to do the setup below once.
+If it fails with "run `sessions.py setup`", this machine isn't set up yet: do the first-time setup below, then run step 2 again.
 
 ## How it works
 
@@ -32,20 +32,29 @@ The page is a [Simple Sites](https://simplesites.app) page whose data is in coll
 - The hub reaches every other machine through herdr's machine profiles (`herdr --machine <name>`). So only the hub needs anything running, and nothing has to be installed on the phone.
 - On Resume, the hub opens a new tab with `claude --resume <id>`. If that session is already open, the hub switches to its tab instead.
 
-## Setup (once)
+## First-time setup (one command per machine)
 
-1. On every machine that pauses, plus the hub, install these:
-   - herdr and Python 3.9+.
-   - A Simple Sites agent link in `~/.config/simplesites/link`, with `chmod 600`. Get the link from the Simple Sites app.
-2. On the hub, run `python3 sessions.py setup --hub <name>`. It publishes the page and writes `~/.config/pause-sessions.json`. Copy that file to every other machine that pauses.
-3. Name the machines so the hub can reach them:
-   - Each machine's name is `$PAUSE_MACHINE`, or else its short hostname in lower case.
-   - On the hub, each name must be a herdr machine profile.
-   - Optionally, add `"ssh": {"<name>": "user@host"}` to the config. Then each card's **Copy command** gives an ssh line to paste when the hub isn't listening.
-4. Keep the watcher running on the hub: `python3 sessions.py watch`.
-   - **macOS:** use a LaunchAgent with `KeepAlive` and `ProgramArguments` `/usr/bin/python3 /path/to/sessions.py watch`.
-   - **Linux:** use a `systemd --user` service with `Restart=always`.
-   - Restart it after changing `sessions.py`.
+You need two things:
+- **herdr**, on every machine that pauses. Sessions are paused and resumed in herdr tabs.
+- **A Simple Sites account.** It's free, and setup creates or connects one in the browser.
+
+Run setup in the background, because it waits for a browser approval:
+
+```
+python3 <this skill's folder>/sessions.py setup
+```
+
+1. **Sign-in, the first time only.** If there's no `~/.config/simplesites/link` yet, setup prints a link and a code.
+   - Give both to the user. They open the link, sign up or sign in, and approve the code.
+   - Setup then saves the account's agent link to `~/.config/simplesites/link` with mode 600. Never print or paste that link: it reads and writes the whole Simple Sites account.
+2. **The page.** Setup finds the account's Paused sessions page, or creates it, and writes `~/.config/pause-sessions.json`.
+3. **The hub.** The first machine set up becomes the hub. Setup installs its watcher: a LaunchAgent on macOS, or a `systemd --user` service on Linux.
+   - Set up the always-on machine first, or later run `setup --hub` on it to move the hub there.
+   - On a Linux hub that nobody stays logged into, also run `loginctl enable-linger`.
+4. **Other machines.** Running `setup` on another machine joins the same page: it signs in the first time and installs no watcher.
+   - The hub's herdr must have a machine profile with each machine's name. That name is `$PAUSE_MACHINE`, or else the short hostname in lower case.
+   - Add `--ssh user@host` to fill the cards' **Copy command** with an ssh line for when the hub is down.
+5. **After changing `sessions.py`**, run `setup` on the hub again to restart its watcher.
 
 ## Other commands
 

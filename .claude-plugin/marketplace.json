@@ -9,7 +9,7 @@
     {
       "name": "grill-me-page",
       "source": "./",
-      "description": "Run a grill as one web page answered in a single sitting, with \u2605 recommendations, mockups, own-words answers and a collector that returns the answers to the session.",
+      "description": "Run a grill as one web page answered in a single sitting, with ★ recommendations, mockups, own-words answers and a collector that returns the answers to the session.",
       "category": "productivity",
       "keywords": [
         "grilling",
@@ -125,6 +125,16 @@
         "ffmpeg",
         "youtube",
         "subtitles"
+      ]
+    },
+    {
+      "name": "pause",
+      "source": "./skills/pause",
+      "description": "Park a Claude Code session on a web page and close its tab; tap Resume from any browser or phone to reopen it in a new herdr tab on its own machine.",
+      "category": "productivity",
+      "keywords": [
+        "session",
+        "herdr"
       ]
     }
   ]

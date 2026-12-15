@@ -1,6 +1,6 @@
 # Skills
 
-Skills for Claude Code and other agents that read `SKILL.md` folders. Eleven skills: page-based interviews, browser slide decks, Lean morning meetings, recaps, handoffs, competing plans, two-stage code review, unlisted share pages, small-business site redos, plasma-cutter DXFs from template photos, and scheduled video compilations.
+Skills for Claude Code and other agents that read `SKILL.md` folders. Twelve skills: page-based interviews, browser slide decks, Lean morning meetings, recaps, handoffs, competing plans, two-stage code review, unlisted share pages, small-business site redos, plasma-cutter DXFs from template photos, scheduled video compilations, and parking sessions to resume from your phone.
 
 ## grill-me-page
 
@@ -230,6 +230,23 @@ npx skills@latest add wwilson1017/skills
 ```
 
 Then type `/video-compilation setup`. Needs Python 3.9+ and an ffmpeg with libass and freetype; transcripts use an OpenAI API key. `python3 tools/demo.py` in the skill's folder renders a sample from made-up clips, with no accounts or keys.
+
+## pause
+
+Park a Claude Code session instead of leaving its tab open. `/pause` writes a card on a Simple Sites page, with what the session was doing and the next step, and closes its herdr tab. Tap **Resume** from any browser, phone included: a watcher on one always-on machine opens the conversation again in a new herdr tab on the machine it ran on. One `setup` command publishes the page; see the skill for the watcher.
+
+### Install
+
+```
+npx skills@latest add wwilson1017/skills
+```
+
+```text
+/plugin marketplace add wwilson1017/skills
+/plugin install pause@wwilson1017-skills
+```
+
+Then type `/pause` in a session you want to park.
 
 ## Licence
 

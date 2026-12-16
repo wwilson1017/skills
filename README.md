@@ -233,7 +233,7 @@ Then type `/video-compilation setup`. Needs Python 3.9+ and an ffmpeg with libas
 
 ## pause
 
-Park a Claude Code session instead of leaving its tab open. `/pause` writes a card on a Simple Sites page, with what the session was doing and the next step, and closes its herdr tab. Tap **Resume** from any browser, phone included: a watcher on one always-on machine opens the conversation again in a new herdr tab on the machine it ran on. Needs herdr and a free Simple Sites account. One command per machine, `sessions.py setup`, signs in through the browser (it can make the account), creates the page, and on the always-on machine installs the watcher.
+Park a Claude Code session instead of leaving its tab open. `/pause` adds a row to a list on a Simple Sites page, with what the session was doing and the next step, and closes its herdr tab. Tap **Resume** from any browser, phone included: a watcher on one always-on machine opens the conversation again in a new herdr tab on the machine it ran on. Needs herdr and a free Simple Sites account. One command per machine, `sessions.py setup`, signs in through the browser (it can make the account), creates the page, and on the always-on machine installs the watcher.
 
 ### Install
 

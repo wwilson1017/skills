@@ -122,19 +122,25 @@ def when(iso):
 
 
 def card_html(c, resumed=False):
+    """One compact row: title, project, machine, age and Resume; a click on the row opens the detail."""
     e = lambda s: html.escape(str(s or ""), quote=True)
     sid, m, cwd = c["session"], c.get("machine", ""), c.get("cwd", "")
     where = "cd %s && claude --resume %s" % (cwd.replace(" ", "\\ "), sid)
     cmd = "ssh -t %s %s" % (c["ssh"], json.dumps(where)) if c.get("ssh") else where
-    meta = " · ".join(x for x in [m, c.get("project", ""), c.get("branch", ""),
-                                  ("resumed " + when(c.get("status_at"))) if resumed else ("paused " + when(c.get("at")))] if x)
-    nxt = '<p class="next"><b>Next:</b> %s</p>' % e(c["next"]) if c.get("next") else ""
-    return ('<article class="card"><h3>%s</h3><p class="meta">%s</p><p>%s</p>%s<div class="acts">'
-            '<button type="button" class="btn" data-op="resume" data-sid="%s">%s</button>'
-            '<button type="button" class="ghost" data-cmd="%s">Copy command</button>'
-            '%s</div><p class="st" role="status" aria-live="polite"></p></article>') % (
-        e(c.get("title")), e(meta), e(c.get("state")), nxt, sid, "Resume again" if resumed else "Resume",
-        e(cmd), "" if resumed else '<button type="button" class="rm" data-op="dismiss" data-sid="%s">Remove</button>' % sid)
+    at = c.get("status_at") if resumed else c.get("at")
+    meta = " · ".join(x for x in [c.get("project", ""), c.get("branch", ""),
+                                  ("resumed " if resumed else "paused ") + when(at)] if x)
+    nxt = '<p><b>Next:</b> %s</p>' % e(c["next"]) if c.get("next") else ""
+    btn = '<button type="button" class="btn" data-op="resume" data-sid="%s">%s</button>' % (sid, "Resume again" if resumed else "Resume")
+    return ('<div class="row"><div class="line" tabindex="0" aria-expanded="false"><span class="car">▶</span>'
+            '<span class="t">%s</span><span class="chip">%s</span><span class="chip"><span class="dot"></span>%s</span>'
+            '<span class="age" data-at="%s">%s</span>%s</div>'
+            '<div class="detail" hidden><p>%s</p>%s<p class="meta">%s</p><div class="acts">'
+            '<button type="button" class="ghost" data-cmd="%s">Copy command</button>%s</div></div>'
+            '<p class="st" role="status" aria-live="polite"></p></div>') % (
+        e(c.get("title")), e(c.get("project")), e(m), e(at), e(when(at)), btn,
+        e(c.get("state")), nxt, e(meta), e(cmd),
+        "" if resumed else '<button type="button" class="rm" data-op="dismiss" data-sid="%s">Remove</button>' % sid)
 
 
 PAGE = """<!DOCTYPE html>
@@ -150,17 +156,25 @@ h1{font-size:30px;line-height:1.2;margin:0 0 6px}
 h2{font-size:20px;margin:34px 0 10px;padding-top:16px;border-top:1px solid var(--line)}
 h2 small{color:var(--muted);font-weight:400;font-size:15px}
 .sub{color:var(--muted);margin:0 0 18px}
-.card{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0 0 12px}
-.card h3{font-size:17px;margin:0 0 2px}
-.card p{margin:6px 0}
+.row{border-bottom:1px solid var(--line)}
+.line{display:flex;align-items:center;gap:10px;padding:9px 4px;cursor:pointer}
+.line:hover{background:var(--soft)}
+.t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.car{color:var(--muted);font-size:12px;width:12px;transition:transform .15s}
+.open .car{transform:rotate(90deg)}
+.chip{font-size:12px;border-radius:999px;padding:0 8px;background:var(--soft);color:var(--muted);white-space:nowrap}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%%;margin-right:5px;vertical-align:1px;background:var(--muted)}
+.age{font-size:13px;color:var(--muted);min-width:62px;text-align:right;white-space:nowrap}
+.detail{padding:0 4px 12px 26px;font-size:15px}
+.detail p{margin:6px 0}
 .meta{color:var(--muted);font-size:13px}
-.next{font-size:15px}
-.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
-.btn{background:var(--accent);color:var(--bg);border:0;font:inherit;font-weight:600;border-radius:7px;padding:7px 18px;cursor:pointer}
+.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
+.btn{background:var(--accent);color:var(--bg);border:0;font:inherit;font-weight:600;font-size:14px;border-radius:7px;padding:5px 14px;cursor:pointer;white-space:nowrap}
 button:disabled{opacity:.55;cursor:default}
-.ghost{background:none;border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:5px 12px;font:inherit;font-size:14px;cursor:pointer}
+.ghost{background:none;border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:4px 11px;font:inherit;font-size:13px;cursor:pointer}
 .rm{background:none;border:0;color:var(--muted);font:inherit;font-size:13px;text-decoration:underline;margin-left:auto;cursor:pointer}
-.st{font-size:14px;font-weight:600;margin:8px 0 0}.st:empty{display:none}
+@media (max-width:640px){.line{flex-wrap:wrap;row-gap:6px}.t{flex-basis:calc(100%% - 22px);white-space:normal}.age{min-width:0;margin-left:auto}.detail{padding-left:4px}}
+.st{font-size:14px;font-weight:600;margin:0 4px 10px 26px}.st:empty{display:none}
 #live{font-size:13px}#live.on{color:#1a7f37}@media (prefers-color-scheme:dark){#live.on{color:#3fb950}}
 .empty{background:var(--soft);border-radius:8px;padding:16px}
 details{border:1px solid var(--line);border-radius:8px;padding:8px 14px;margin:14px 0}
@@ -172,9 +186,9 @@ code{background:var(--soft);border-radius:4px;padding:1px 5px;font-size:14px}
 <p class="sub">Claude Code sessions parked with <code>/pause</code> · updated %(updated)s · <span id="live"></span></p>
 %(body)s
 <details><summary>How this works</summary>
-<p>Type <code>/pause</code> in a session. It writes a card here and its tab closes when the turn ends. Nothing is compacted: Resume reloads the whole conversation.</p>
-<p><b>Resume</b> works from any browser, phone included. It sends the request to %(hub)s, which opens a new herdr tab on the session's own machine running <code>claude --resume</code>, in the workspace and under the tab name it had. If the session is already open, %(hub)s switches to that tab instead. The answer shows under the card within a few seconds.</p>
-<p>The dot at the top says whether %(hub)s is listening. If it isn't, use <b>Copy command</b> and paste the command into a terminal. <b>Remove</b> takes a card off the list.</p>
+<p>Type <code>/pause</code> in a session. It adds a row here and its tab closes when the turn ends. Nothing is compacted: Resume reloads the whole conversation.</p>
+<p><b>Resume</b> works from any browser, phone included. It sends the request to %(hub)s, which opens a new herdr tab on the session's own machine running <code>claude --resume</code>, in the workspace and under the tab name it had. If the session is already open, %(hub)s switches to that tab instead. The answer shows under the row within a few seconds.</p>
+<p>The dot at the top says whether %(hub)s is listening. If it isn't, use <b>Copy command</b> and paste the command into a terminal. Click a row for its state, next step, <b>Copy command</b> and <b>Remove</b>, which takes it off the list.</p>
 </details>
 <p class="note">This page is unlisted. Please don't forward the link beyond the people it names.</p>
 </main>
@@ -184,8 +198,10 @@ fetch(DATA+"?last=1&nonce=0").then(function(r){return r.json()}).then(function(a
  var age=a.owner_seen?(Date.now()-Date.parse(a.owner_seen))/1000:1e9;
  live.className=age<90?"on":"";live.textContent=age<90?"\u25CF "+HUB+" is listening":"\u25CB "+HUB+" hasn't checked in"+(a.owner_seen?" since "+new Date(a.owner_seen).toLocaleString():"")+": Resume won't work until it's back";
 }).catch(function(){});
+document.querySelectorAll(".age[data-at]").forEach(function(s){var h=(Date.now()-Date.parse(s.dataset.at))/36e5;if(h>=0)s.textContent=h<1?Math.max(1,Math.round(h*60))+"m ago":h<48?Math.round(h)+"h ago":Math.round(h/24)+"d ago";s.title=new Date(s.dataset.at).toLocaleString()});
+document.querySelectorAll(".line").forEach(function(l){var t=function(ev){if(ev.target.closest("button")||(ev.key&&ev.key!=="Enter"&&ev.key!==" "))return;ev.preventDefault();var d=l.nextElementSibling;d.hidden=!d.hidden;l.parentNode.classList.toggle("open",!d.hidden);l.setAttribute("aria-expanded",!d.hidden)};l.addEventListener("click",t);l.addEventListener("keydown",t)});
 document.querySelectorAll("button[data-op]").forEach(function(b){b.addEventListener("click",async function(){
- var card=b.closest(".card"),st=card.querySelector(".st"),btns=card.querySelectorAll("button[data-op]");
+ var card=b.closest(".row"),st=card.querySelector(".st"),btns=card.querySelectorAll("button[data-op]");
  var nonce=Array.from(crypto.getRandomValues(new Uint8Array(8)),function(x){return x.toString(16).padStart(2,"0")}).join("");
  btns.forEach(function(x){x.disabled=true});st.textContent="Sending to "+HUB+"\u2026";
  try{
@@ -215,11 +231,7 @@ def render():
     cs = cards(recs)
     paused = sorted((c for c in cs.values() if c["status"] == "paused"), key=lambda c: c.get("at", ""), reverse=True)
     resumed = sorted((c for c in cs.values() if c["status"] == "resumed"), key=lambda c: c.get("status_at", ""), reverse=True)[:20]
-    groups = {}
-    for c in paused:
-        groups.setdefault(c.get("project") or "other", []).append(c)
-    body = "".join('<h2>%s <small>%d</small></h2>%s' % (html.escape(p), len(g), "".join(card_html(c) for c in g))
-                   for p, g in groups.items()) or '<p class="empty">Nothing parked right now.</p>'
+    body = "".join(card_html(c) for c in paused) or '<p class="empty">Nothing parked right now.</p>'
     if resumed:
         body += '<details><summary>Recently resumed (%d)</summary>%s</details>' % (
             len(resumed), "".join(card_html(c, resumed=True) for c in resumed))

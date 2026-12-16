@@ -50,6 +50,170 @@ out.afterStranger = after(four, 'Z');
 console.log(JSON.stringify(out));
 '''
 
+# Finish: the Builder's own publish() and blank(), cut from kit/builder.html, against a stub server that holds one deck.
+PUBLISH_CASES = r'''
+const src = require('fs').readFileSync(process.argv[1], 'utf8');
+const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b); if (i < 0 || j < i) throw new Error('moved: ' + a); return src.slice(i, j); };
+const code = 'let state = { next: [] }, template = {}, draft = {}; const problems = () => [], preview = () => {}; hook.next = () => state.next; hook.changed = () => changed();'
+  + cut('  let saveTimer, previewTimer', '  // The today record counts only') + cut('  // Finish reads on from', '  // ---- what each step is')
+  + cut('  const blank = () =>', "  (async () => {\n    try {\n      const store = await read(STORE)");
+const FINISH = 'https://x/finish', STORE = 'https://x/store-old/data', NEW = 'https://x/store-new/data', EVENTS = 'https://x/events/data', PAGE = 'https://me/';
+// What this page's source, the Store and Events answer. `live` is the Store's address now; `onRead` runs during a Finish's re-read.
+let live = STORE, page = STORE, roster = [], gone = [], onRead = null, reads = [], hook = {}, inRead, limit = null, caches = [];
+const answer = (status, text) => ({ ok: status < 400, status, text: async () => text, json: async () => JSON.parse(text) });
+const served = (url, o) => {
+  reads.push(url.split('?')[0]); inRead = nodes.finish.disabled;
+  if (onRead) { const f = onRead; onRead = null; f(); }
+  if (gone.includes(url.split('?')[0])) throw new Error('no network');
+  if (limit) return answer(429, limit);
+  if (url === PAGE) caches.push((o || {}).cache);
+  if (url === PAGE) return page ? answer(200, `<script>const STORE = "${page}", EVENTS = 1;</script>`) : answer(404, 'const STORE = "wrong"');
+  if (url.startsWith(EVENTS)) return answer(200, JSON.stringify({ records: [], more: false }));
+  if (!url.startsWith(live + '?')) return answer(404, JSON.stringify({ error: 'Page data not found' }));
+  return answer(200, JSON.stringify({ records: roster.map((data, k) => ({ id: k + 1, by: 'owner', data })).filter(r => r.id > +url.match(/since-id=(\d+)/)[1]), more: false }));
+};
+let during, onPost = null, reply = null, mine = 'mine', blocked = false;
+let deck = null, posts = [], day = '2026-12-01', steps = [{ s: { type: 'text', filled_by: 'done' }, k: 0 }], values = {};
+const node = () => ({ style: {}, classList: { toggle() {} }, replaceChildren() {} });
+const nodes = { size: node(), meter: { firstChild: node() }, problems: node(), draft: node(), nextup: { replaceChildren() {} }, finish: {}, result: { kids: [], text: '', get textContent() { return this.text; }, set textContent(v) { this.text = v; this.kids = []; }, replaceChildren(...k) { this.text = ''; this.kids = k; } } };
+const fetch = async (url, o) => {
+  if (!url.startsWith(FINISH)) return served(url, o);
+  posts.push(url.slice(FINISH.length)); during = nodes.finish.disabled; if (onPost) { const f = onPost; onPost = null; await f(); }
+  if (reply === 'down') throw new Error('no network');
+  if (reply) return reply;
+  if (url.endsWith('?new=1') && deck) return { ok: false, status: 409, json: async () => ({ ok: false, exists: true }) };
+  deck = o.body;
+  return { ok: true, status: 200, json: async () => ({ ok: true, url: 'https://deck' }) };
+};
+const el = (tag, props) => ({ tag, ...props });
+new Function('steps', 'filledBy', 'resolve', '$', 'body', 'date', 'fetch', 'el', 'ext', 'R', 'setTimeout', 'clearTimeout', 'FINISH', 'STORE', 'EVENTS', 'location', 'NextUp', 'hook', code)(
+  steps, s => s.filled_by, x => values[x.s.type + x.k] || {}, id => nodes[id], () => mine + (hook.next().length ? ' next ' + hook.next() : ''), () => day, fetch, el, u => u, { bodyBytes: b => b.length, fits: () => !blocked, isDate: () => true, LIMIT: 300000 }, () => {}, () => {},
+  FINISH, STORE, EVENTS, { href: PAGE }, require(process.argv[2]), hook);
+const tick = () => new Promise(r => setTimeout(r));
+const press = async f => { await f(); await tick(); };
+const said = () => nodes.result.kids.filter(k => typeof k === 'string').join('');
+const button = () => nodes.result.kids.find(k => k.tag === 'button');
+(async () => {
+  const out = {};
+  await press(nodes.finish.onclick); out.first = [deck, said()];
+  deck = 'another host'; posts = [];
+  await press(nodes.finish.onclick); out.again = [deck, said(), button().textContent, [...posts]];
+  await press(button().onclick); out.replaced = [deck, posts.at(-1)];
+  deck = 'someone else'; await press(nodes.finish.onclick); out.third = [deck, posts.at(-1)];
+  const b = button(); day = '2026-12-02'; await press(b.onclick); out.otherDay = [deck, said()];   // the date moved: no publish
+  day = '2026-12-01';
+  steps.push({ s: { type: 'text', filled_by: 'host' }, k: 1 }, { s: { type: 'text', filled_by: 'host' }, k: 2 },
+    { s: { type: 'text', filled_by: 'done' }, k: 3 }, { own: true, s: { type: 'text' }, k: 4 }, { s: { type: 'today', filled_by: 'host' }, k: 5 });
+  values = { text2: { text: 'hi' } };
+  await press(nodes.finish.onclick); out.blank = said();
+  // "Replace it" keeps Finish's checks, and is only for the deck that was asked about.
+  const open = button(); posts = [];
+  blocked = nodes.finish.disabled = true; await press(open.onclick); out.blocked = [deck, posts.length, nodes.result.textContent];
+  blocked = nodes.finish.disabled = false; await press(nodes.finish.onclick); posts = [];
+  mine = 'edited'; values.text1 = { text: 'now filled' };
+  await press(button().onclick); out.edited = [deck, [...posts], said()];
+  await press(button().onclick); out.editedYes = [deck, posts.at(-1), during, nodes.finish.disabled];
+  deck = null; await press(nodes.finish.onclick); out.during = [during, nodes.finish.disabled];
+  const kept = deck;
+  for (const [k, r] of Object.entries({ error: { ok: false, status: 429, json: async () => ({ ok: false, error: 'Too soon.' }) },
+    notOk: { ok: true, status: 200, json: async () => ({ ok: false, error: 'No.' }) },
+    badStatus: { ok: false, status: 502, json: async () => ({ ok: true, url: 'x' }) },
+    notJson: { ok: false, status: 500, json: async () => { throw new Error('html'); } }, down: 'down' })) {
+    reply = r; nodes.finish.disabled = false; await press(nodes.finish.onclick);
+    out[k] = [nodes.result.textContent, nodes.finish.disabled, deck === kept];
+  }
+  // Finish re-reads Next Up just before it builds the deck: a host removed in an open tab is never named in it.
+  reply = null; blocked = nodes.finish.disabled = false; mine = 'mine'; deck = null; page = STORE;
+  const op = (...h) => ({ kind: 'nextup', op: 'roster', hosts: h, from: '2026-01-01' });
+  const go = async () => { nodes.result.textContent = ''; nodes.result.kids = []; posts = []; reads = []; nodes.finish.disabled = false; await press(nodes.finish.onclick); };
+  roster = [op('Sam', 'Jordan')]; await go(); out.before = [deck, inRead];
+  deck = null; roster = [op('Sam', 'Jordan'), { kind: 'nextup', op: 'remove', host: 'Jordan' }]; live = page = NEW;   // a revoke: the Store moved
+  await go(); out.moved = [deck, reads, caches.every(c => c === 'no-store')];
+  // A read that fails publishes nothing, whichever it is, and Finish is back on.
+  deck = null; out.failed = [];
+  for (const [g, pg] of [[[EVENTS], NEW], [[NEW], NEW], [[PAGE], STORE], [[], null]]) {
+    gone = g; page = pg; await go(); out.failed.push([deck, posts.length, nodes.result.textContent, nodes.finish.disabled]);
+  }
+  // This page unreadable while the Store stayed: its own address still works.
+  live = STORE; gone = [PAGE]; await go(); out.stayed = deck;
+  // Edited, moved to another date, or no longer finishable while it read: the draft as it is now, or nothing.
+  gone = []; page = STORE; deck = null; onRead = () => { mine = 'typed'; }; await go(); out.typed = deck;
+  deck = null; onRead = () => { day = '2026-12-03'; }; await go(); out.moveDay = [deck, posts.length, nodes.result.textContent, nodes.finish.disabled];
+  day = '2026-12-01'; onRead = () => { blocked = true; }; await go(); out.tooBig = [deck, posts.length, nodes.result.textContent, nodes.finish.disabled];
+  blocked = false;
+  // "Replace it" is for what was asked about: an edit during its own read, or a new Next Up, asks again.
+  deck = 'other'; await go(); posts = []; onRead = () => { mine = 'typed more'; }; await press(button().onclick); out.editedInRead = [deck, [...posts], !!button()];
+  posts = []; roster = [op('Ana')]; await press(button().onclick); out.nextChanged = [deck, [...posts]];
+  posts = []; await press(button().onclick); out.agreed = [deck, [...posts]];
+  deck = 'other'; await go(); gone = [EVENTS]; posts = []; await press(button().onclick); out.replaceFailed = [deck, posts.length, nodes.result.textContent];
+  // A read or a Finish over the limit says to wait, and sends nothing; other 429s keep the server's words.
+  gone = []; deck = null; out.limits = [];
+  for (const body of ['{"error":"rate limit"}', '<html>', '{"error":"not found"}']) { limit = body; await go(); out.limits.push([nodes.result.textContent, posts.length]); }
+  limit = null; reply = { ok: false, status: 429, json: async () => ({ ok: false, error: 'rate limit' }) }; await go(); out.postLimit = nodes.result.textContent;
+  // A second press, or typing, while a Finish reads or posts neither sends nor turns Finish on.
+  reply = null; deck = null; out.busy = [];
+  const meddle = () => { hook.changed(); out.busy.push(nodes.finish.disabled); return nodes.finish.onclick(); };
+  onRead = meddle; await go(); out.busyRead = [posts.length, deck]; deck = null; onPost = meddle; await go(); out.busyPost = [posts.length, nodes.finish.disabled];
+  console.log(JSON.stringify(out));
+})();
+'''
+
+# Reading on from the last record a tab has, against a tab that reads everything: the same Next Up, whatever happened between.
+READ_CASES = r'''
+const src = require('fs').readFileSync(process.argv[1], 'utf8'), NextUp = require(process.argv[2]);
+const code = src.slice(src.indexOf('  // Finish reads on from'), src.indexOf('  // ---- what each step is'));
+let pages = {}, asked = [], nextId = 1;
+const fetch = async url => {
+  const u = new URL(url), q = u.searchParams, all = pages[u.pathname], since = +q.get('since-id'); asked.push(u.pathname);
+  if (!all) return { ok: false, status: 404, json: async () => ({ error: 'not found' }) };
+  const rest = all.filter(r => r.id > since && r.by === q.get('by')), got = rest.slice(0, +q.get('last'));
+  return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify({ records: got, next: got.length ? got.at(-1).id : since, more: rest.length > got.length })) };
+};
+const tab = () => new Function('fetch', 'EVENTS', 'NextUp', '$', 'el', 'template', 'STORE', 'location',
+  'let state; ' + code + '; return async at => { const store = await read(at); return JSON.stringify([state, store]); };')(
+  fetch, 'https://x/events', NextUp, () => ({ replaceChildren() {} }), () => 0, {}, '', {});
+let seed = 7; const rnd = n => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+const H = ['A', 'B', 'C', 'D'], day = () => '2026-' + String(1 + rnd(12)).padStart(2, '0') + '-' + String(1 + rnd(28)).padStart(2, '0');
+const owner = () => ({ kind: 'nextup', ...[{ op: 'roster', hosts: H.slice(rnd(3)), from: '2026-01-01' }, { op: 'add', host: H[rnd(4)] }, { op: 'remove', host: H[rnd(4)] },
+  { op: 'out', host: H[rnd(4)] }, { op: 'cross', host: H[rnd(4)], date: day() }, { op: 'uncross', host: H[rnd(4)], date: day() }][rnd(6)] });
+const add = (p, n) => { for (; n > 0; n--) { const v = p === '/events'; pages[p].push({ id: nextId++, at: 't' + nextId, by: v && rnd(9) ? 'visitor' : 'owner', data: v ? { kind: 'presented', date: day(), host: H[rnd(4)] } : owner() }); } };
+(async () => {
+  const out = { wrong: [], steps: 0 }; let at = '/s0', n = 0, snap = null;
+  const reset = (s, e) => { pages = { '/s0': [], '/events': [] }; at = '/s0'; add('/s0', s); add('/events', e); snap = null; };
+  const same = async (t, what) => { out.steps++; const a = await t('https://x' + at), b = await tab()('https://x' + at); if (a !== b) out.wrong.push(what); };
+  const move = copy => { const to = '/s' + ++n; pages[to] = copy ? pages[at].filter(r => r.by === 'owner').map(r => ({ ...r, id: nextId++ })) : pages[at]; delete pages[at]; at = to; };
+  // Batch boundaries: what a tab has, and what arrives after, on each side of 20.
+  for (const had of [0, 1, 19, 20, 21, 40]) for (const more of [0, 1, 18, 19, 20, 21, 41]) {
+    reset(had, had); const t = tab(); await same(t, 'load'); add(at, more); add('/events', more); await same(t, `boundary ${had}+${more}`);
+    add(at, 1); await same(t, 'a record between two Finishes'); }
+  for (const kind of ['clear', 'clear and add', 'move', 'copy', 'restore', 'copy then add', 'move then clear', 'rewind']) for (const k of [1, 20, 45]) {
+    reset(k, k); const t = tab(); await same(t, 'load'); snap = JSON.stringify(pages[at]); add(at, 3); await same(t, 'add');
+    if (kind.startsWith('clear')) { pages[at] = []; pages['/events'] = []; }
+    if (kind.startsWith('move')) move(false);
+    if (kind.startsWith('copy')) move(true);
+    if (kind === 'rewind') { pages[at] = JSON.parse(snap); nextId -= 3; add(at, 3); pages[at].slice(-3).forEach((r, i) => { r.at = 'later' + i; r.data = { kind: 'nextup', op: 'roster', hosts: ['Z'] }; }); }   // the whole database put back: ids used again
+    if (kind === 'restore') pages[at] = JSON.parse(snap);
+    if (kind.endsWith('then clear')) pages[at] = [];
+    if (kind.endsWith('add')) { add(at, k); add('/events', k); }
+    await same(t, kind + ' ' + k); await same(t, kind + ' again ' + k); }
+  reset(5, 5); let t = tab();
+  for (let i = 0; i < 400; i++) {
+    const what = rnd(9);
+    if (what < 4) add(at, rnd(26)); if (what < 5) add('/events', rnd(26));
+    if (what === 5) pages[at] = []; if (what === 6) pages['/events'] = [];
+    if (what === 7) move(rnd(2)); if (what === 8 && pages[at].length > 9) pages[at] = pages[at].slice(0, rnd(9));
+    if (i % 7 === 0) t = tab(); await same(t, 'random ' + i); }
+  // A year of records: the load reads them all, each Finish two requests, and one batch more only once 20 are new.
+  reset(310, 0); for (let i = 0; i < 1300; i++) pages['/events'].push({ id: nextId++, at: 't', by: 'visitor', data: { kind: 'presented', date: day(), host: 'A' } });
+  t = tab(); asked = []; await t('https://x' + at); out.load = asked.length; asked = []; await t('https://x' + at); out.finish = asked.length;
+  add(at, 19); asked = []; await t('https://x' + at); out.nineteen = asked.length; add(at, 20); asked = []; await t('https://x' + at); out.twenty = asked.length;
+  // A read that fails part-way keeps what the tab had.
+  const keep = pages['/events']; delete pages['/events']; add(at, 5); out.failed = await t('https://x' + at).then(() => 'read', e => e.message);
+  pages['/events'] = keep; await same(t, 'after a failure');
+  console.log(JSON.stringify(out));
+})();
+'''
+
 # Slide rules, run by node against kit/rules.js.
 RULES_CASES = r'''
 const R = require(process.argv[1]);
@@ -143,6 +307,60 @@ class MorningMeetingKit(unittest.TestCase):
         deck = (ROOT / 'skills' / 'deck' / 'template.html').read_text()
         meeting = (KIT / 'meeting.html').read_text()
         self.assertEqual(ENGINE.search(meeting).group(0), ENGINE.search(deck).group(0))
+
+    @unittest.skipUnless(shutil.which('node'), 'node not installed')
+    def test_finish_asks_before_replacing_every_time(self):
+        run = subprocess.run(['node', '-e', PUBLISH_CASES, str(KIT / 'builder.html'), str(KIT / 'nextup.js')], capture_output=True, text=True, check=True, timeout=60)
+        out = json.loads(run.stdout)
+        self.assertEqual(out['first'], ['mine', 'Published: https://deck'])
+        self.assertEqual(out['again'], [
+            'another host', 'There is already a deck for 2026-12-01. Publishing replaces all of it. Not published yet. ', 'Replace it', ['?new=1']])
+        self.assertEqual(out['replaced'], ['mine', ''])
+        self.assertEqual(out['third'], ['someone else', '?new=1'])
+        self.assertEqual(out['otherDay'], ['someone else', 'Not published: the date changed. Press Finish again.'])
+        self.assertIn('replaces all of it, and 2 of your slides here are empty. Not published yet.', out['blank'])
+        self.assertEqual(out['blocked'], ['someone else', 0, "Not published: the deck changed and can't be published as it is. Fix it, then press Finish again."])
+        self.assertEqual(out['edited'][:2], ['someone else', ['?new=1']])
+        self.assertIn('1 of your slides here is empty', out['edited'][2])
+        self.assertEqual(out['editedYes'], ['edited', '', True, False])
+        self.assertEqual(out['during'], [True, False])
+        self.assertEqual(out['error'], ['Not published: Too soon.', False, True])
+        self.assertEqual(out['notOk'], ['Not published: No.', False, True])
+        self.assertEqual(out['badStatus'], ['Not published: The server answered 502', False, True])
+        self.assertEqual(out['notJson'], ['Not published: The server answered 500', False, True])
+        self.assertEqual(out['down'], ['Not published: no network', False, True])
+        self.assertEqual(out['before'], ['mine next Sam,Jordan', True])
+        self.assertEqual(out['moved'], ['mine next Sam', ['https://me/', 'https://x/store-new/data', 'https://x/events/data'], True])
+        self.assertEqual(out['failed'], [[None, 0, 'Not published: ' + w, False] for w in ['no network', 'no network', 'Page data not found', 'Page data not found']])
+        self.assertEqual(out['stayed'], 'mine next Sam')
+        self.assertEqual(out['typed'], 'typed next Sam')
+        self.assertEqual(out['moveDay'], [None, 0, 'Not published: the date changed. Press Finish again.', False])
+        self.assertEqual(out['tooBig'], [None, 0, "Not published: the deck changed and can't be published as it is. Fix it, then press Finish again.", True])
+        wait = 'Not published: too many reads from this network in the last minute. Wait a minute, then press Finish again'
+        self.assertEqual(out['limits'], [[wait, 0], [wait, 0], ['Not published: not found', 0]])
+        self.assertEqual(out['postLimit'], wait)
+        self.assertEqual([out['busy'], out['busyRead'], out['busyPost']], [[True, True], [1, 'typed more next Ana'], [1, False]])
+        self.assertEqual(out['editedInRead'], ['other', ['?new=1'], True])
+        self.assertEqual(out['nextChanged'], ['other', ['?new=1']])
+        self.assertEqual(out['agreed'], ['typed more next Ana', ['']])
+        self.assertEqual(out['replaceFailed'], ['other', 0, 'Not published: no network'])
+
+    @unittest.skipUnless(shutil.which('node'), 'node not installed')
+    def test_reading_on_gives_the_same_next_up_as_reading_everything(self):
+        run = subprocess.run(['node', '-e', READ_CASES, str(KIT / 'builder.html'), str(KIT / 'nextup.js')], capture_output=True, text=True, check=True, timeout=60)
+        out = json.loads(run.stdout)
+        self.assertEqual(out['wrong'], [])
+        self.assertGreater(out['steps'], 500)
+        self.assertEqual([out['load'], out['finish'], out['nineteen'], out['twenty']], [16 + 65, 2, 2, 3])
+        self.assertEqual(out['failed'], 'not found')
+
+    @unittest.skipUnless(shutil.which('node'), 'node not installed')
+    def test_a_youtube_live_link_plays(self):
+        find = re.search(r'const ytId = .*', (KIT / 'render.js').read_text(encoding='utf-8')).group(0)
+        cases = ['https://www.youtube.com/live/abcdefghijk?si=x', 'https://youtu.be/abcdefghijk', 'https://www.youtube.com/live/short']
+        js = find + f'console.log(JSON.stringify({json.dumps(cases)}.map(v => ytId(v) || "")))'
+        run = subprocess.run(['node', '-e', js], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(run.stdout), ['abcdefghijk', 'abcdefghijk', ''])
 
     @unittest.skipUnless(shutil.which('node'), 'node not installed')
     def test_next_up_fold(self):
